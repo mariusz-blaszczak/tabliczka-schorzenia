@@ -27,31 +27,43 @@
       { mode: 'symbols', tables: [2, 3, 4, 5], symbols: [...'AEIOUY'], weights: {} },
     ],
   };
-  try {
-    const data = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
-    if (typeof data.sound === 'boolean') saved.sound = data.sound;
-    if (typeof data.motion === 'boolean') saved.motion = data.motion;
-    // Before two-player mode the tables and weights were stored at the top level.
-    const stored = Array.isArray(data.players) ? data.players : [data];
-    saved.players.forEach((player, i) => {
-      const from = stored[i] || {};
-      if (from.mode === 'table' || from.mode === 'symbols') player.mode = from.mode;
-      if (Array.isArray(from.tables)) player.tables = ALL_TABLES.filter((n) => from.tables.includes(n));
-      if (Array.isArray(from.symbols)) player.symbols = ALL_SYMBOLS.filter((s) => from.symbols.includes(s));
-      for (const [key, value] of Object.entries(from.weights || {})) {
-        if (value >= 1 && value <= 10) player.weights[key] = value;
-      }
-    });
-  } catch { /* storage unavailable or damaged: play with defaults */ }
-  function save() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(saved)); } catch { /* play without saving */ }
+  let canSave = true;
+  // Updates `saved` in place: a running battle holds on to the weights objects.
+  function load() {
+    try {
+      const data = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+      if (typeof data.sound === 'boolean') saved.sound = data.sound;
+      if (typeof data.motion === 'boolean') saved.motion = data.motion;
+      // Before two-player mode the tables and weights were stored at the top level.
+      const stored = Array.isArray(data.players) ? data.players : [data];
+      saved.players.forEach((player, i) => {
+        const from = stored[i] || {};
+        if (from.mode === 'table' || from.mode === 'symbols') player.mode = from.mode;
+        if (Array.isArray(from.tables)) player.tables = ALL_TABLES.filter((n) => from.tables.includes(n));
+        if (Array.isArray(from.symbols)) player.symbols = ALL_SYMBOLS.filter((s) => from.symbols.includes(s));
+        for (const [key, value] of Object.entries(from.weights || {})) {
+          if (value >= 1 && value <= 10) player.weights[key] = value;
+        }
+      });
+    } catch { /* storage unavailable or damaged: keep the current values */ }
   }
+  function save() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(saved)); } catch { canSave = false; }
+    $('menu-storage').hidden = canSave;
+  }
+  // Another tab may have saved something since the last read, so every change starts from the stored values.
+  function update(change) {
+    if (canSave) load();
+    change();
+    save();
+  }
+  load();
+  save(); // shows at once whether the browser lets us save
 
   const audio = createAudio({ effectsOn: () => saved.sound });
   const soundLabel = () => (saved.sound ? 'Odgłosy: włączone' : 'Odgłosy: wyłączone');
   function toggleSound() {
-    saved.sound = !saved.sound;
-    save();
+    update(() => { saved.sound = !saved.sound; });
     $('menu-sound').textContent = soundLabel();
     audio.chime();
   }
@@ -59,8 +71,7 @@
   const isCalm = () => (saved.motion === null ? systemCalm.matches : !saved.motion);
   const motionLabel = () => (isCalm() ? 'Animacje: wyłączone' : 'Animacje: włączone');
   function toggleMotion() {
-    saved.motion = isCalm();
-    save();
+    update(() => { saved.motion = isCalm(); });
     $('menu-motion').textContent = motionLabel();
   }
 
@@ -178,10 +189,8 @@
       $(`range-${mode}`).hidden = player.mode !== mode;
     }
     $('tables').replaceChildren(...ALL_TABLES.map((n) => tile(n, player.tables.includes(n), (button) => {
-      const on = !player.tables.includes(n);
-      player.tables = toggled(ALL_TABLES, player.tables, [n], on);
-      button.setAttribute('aria-pressed', on);
-      save();
+      update(() => { player.tables = toggled(ALL_TABLES, player.tables, [n], !player.tables.includes(n)); });
+      button.setAttribute('aria-pressed', player.tables.includes(n));
     })));
 
     const labels = { letters: 'Litery', polish: 'Polskie litery', numbers: 'Liczby' };
@@ -191,18 +200,19 @@
       const tiles = document.createElement('div');
       tiles.className = 'tiles';
       const allOn = () => symbols.every((s) => player.symbols.includes(s));
-      const set = (items, on) => {
-        player.symbols = toggled(ALL_SYMBOLS, player.symbols, items, on);
+      const toggle = (items) => {
+        update(() => {
+          const on = !items.every((s) => player.symbols.includes(s));
+          player.symbols = toggled(ALL_SYMBOLS, player.symbols, items, on);
+        });
         symbols.forEach((s, i) => tiles.children[i].setAttribute('aria-pressed', player.symbols.includes(s)));
         whole.setAttribute('aria-pressed', allOn());
-        save();
       };
-      const whole = tile(labels[group], allOn(), () => set(symbols, !allOn()));
+      const whole = tile(labels[group], allOn(), () => toggle(symbols));
       whole.className = 'whole';
       tiles.append(...symbols.map((s) => tile(s, player.symbols.includes(s), () => {
-        const on = !player.symbols.includes(s);
-        set([s], on);
-        if (on) audio.speak(s);
+        toggle([s]);
+        if (player.symbols.includes(s)) audio.speak(s);
       })));
       row.append(whole, tiles);
       return row;
@@ -210,8 +220,7 @@
   }
 
   function setMode(mode) {
-    saved.players[setupPlayer].mode = mode;
-    save();
+    update(() => { saved.players[setupPlayer].mode = mode; });
     renderSetup();
   }
 
@@ -332,8 +341,7 @@
     settleGestures();
     const active = battle.turn;
     const correct = question.answers[SLOTS.indexOf(slot)] === question.correct;
-    pickers[active].record(question.key, correct);
-    save();
+    update(() => pickers[active].record(question.key, correct));
     battle = Logic.applyAnswer(battle, correct);
     answerButton(slot).classList.add(correct ? 'good' : 'bad');
 
@@ -775,6 +783,14 @@
   $('menu-sound').addEventListener('click', toggleSound);
   $('menu-motion').textContent = motionLabel();
   $('menu-motion').addEventListener('click', toggleMotion);
+  // Settings changed in another tab.
+  addEventListener('storage', (event) => {
+    if (event.key !== STORAGE_KEY) return;
+    load();
+    $('menu-sound').textContent = soundLabel();
+    $('menu-motion').textContent = motionLabel();
+    if (phase === 'setup') renderSetup();
+  });
   $('credits').addEventListener('click', showCredits);
   $('fullscreen').hidden = !document.fullscreenEnabled;
   $('fullscreen').addEventListener('click', () => {

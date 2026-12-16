@@ -4,116 +4,57 @@
   const $ = (id) => document.getElementById(id);
   const SLOTS = ['y', 'x', 'b', 'a'];
   const ALL_TABLES = [2, 3, 4, 5, 6, 7, 8, 9, 10];
+  const ALL_SYMBOLS = Object.values(Logic.SYMBOL_GROUPS).flat();
   const STORAGE_KEY = 'potworna-tabliczka';
   const HIT_TIME = 1100;
   const QUESTION_GUARD = 250; // ignores a press left over from the previous answer
   const SCREEN_GUARD = 600; // gives time to notice a new panel before it can be dismissed
+  const REPEAT_SPEECH = 6000;
   const systemCalm = matchMedia('(prefers-reduced-motion: reduce)');
 
-  // ---------- Saved progress ----------
-  const saved = { tables: [2, 3, 4, 5], weights: {}, sound: true, motion: null }; // motion null: follow the system setting
+  const TEAM = [
+    { id: 'blue', short: 'Niebieski', name: 'Niebieski rycerz', of: 'niebieskiego rycerza' },
+    { id: 'green', short: 'Zielony', name: 'Zielony rycerz', of: 'zielonego rycerza' },
+  ];
+
+  // ---------- Saved settings and progress ----------
+  const saved = {
+    sound: true,
+    motion: null, // null: follow the system setting
+    players: [
+      { mode: 'table', tables: [2, 3, 4, 5], symbols: [...'AEIOUY'], weights: {} },
+      { mode: 'symbols', tables: [2, 3, 4, 5], symbols: [...'AEIOUY'], weights: {} },
+    ],
+  };
   try {
     const data = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
-    if (Array.isArray(data.tables)) saved.tables = ALL_TABLES.filter((n) => data.tables.includes(n));
     if (typeof data.sound === 'boolean') saved.sound = data.sound;
     if (typeof data.motion === 'boolean') saved.motion = data.motion;
-    for (const [key, value] of Object.entries(data.weights || {})) {
-      if (value >= 1 && value <= 10) saved.weights[key] = value;
-    }
+    // Before two-player mode the tables and weights were stored at the top level.
+    const stored = Array.isArray(data.players) ? data.players : [data];
+    saved.players.forEach((player, i) => {
+      const from = stored[i] || {};
+      if (from.mode === 'table' || from.mode === 'symbols') player.mode = from.mode;
+      if (Array.isArray(from.tables)) player.tables = ALL_TABLES.filter((n) => from.tables.includes(n));
+      if (Array.isArray(from.symbols)) player.symbols = ALL_SYMBOLS.filter((s) => from.symbols.includes(s));
+      for (const [key, value] of Object.entries(from.weights || {})) {
+        if (value >= 1 && value <= 10) player.weights[key] = value;
+      }
+    });
   } catch { /* storage unavailable or damaged: play with defaults */ }
   function save() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(saved)); } catch { /* play without saving */ }
   }
 
-  // ---------- Sound ----------
-  let audio = null;
-  // Called on every input, so audio is already running when the first blow lands.
-  function wakeAudio() {
-    if (!saved.sound || !window.AudioContext) return;
-    if (!audio) {
-      audio = new AudioContext({ latencyHint: 'balanced' }); // larger buffer, fewer Bluetooth dropouts
-      // A hum too low to hear keeps Bluetooth speakers from sleeping and swallowing short sounds.
-      // It must be strong enough to survive Bluetooth compression and the speaker's silence detection.
-      const hum = audio.createOscillator();
-      const level = audio.createGain();
-      hum.frequency.value = 30;
-      level.gain.value = 0.01;
-      hum.connect(level).connect(audio.destination);
-      hum.start();
-      loadSamples();
-    }
-    if (audio.state !== 'running') audio.resume().catch(() => {});
-  }
-  function withAudio(makeSound) {
-    if (!saved.sound || !window.AudioContext) return;
-    wakeAudio();
-    if (audio.state === 'running') { makeSound(); return; }
-    // Still starting: play once ready, unless the moment has passed.
-    const asked = performance.now();
-    audio.resume().then(() => { if (performance.now() - asked < 400) makeSound(); }, () => {});
-  }
-  const play = (notes, type) => withAudio(() => playNotes(notes, type));
-
-  function playNotes(notes, type = 'triangle') {
-    notes.forEach(([frequency, at, length]) => {
-      const t = audio.currentTime + at;
-      const osc = audio.createOscillator();
-      const gain = audio.createGain();
-      osc.type = type;
-      osc.frequency.value = frequency;
-      gain.gain.setValueAtTime(0.16, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + length);
-      osc.connect(gain).connect(audio.destination);
-      osc.start(t);
-      osc.stop(t + length);
-    });
-  }
-  // Recordings, decoded once audio is available: group name -> list of buffers.
-  const buffers = {};
-  const lastPlayed = {};
-  function loadSamples() {
-    for (const [group, clips] of Object.entries(Samples)) {
-      buffers[group] = [];
-      for (const clip of clips) {
-        const bytes = Uint8Array.from(atob(clip), (c) => c.charCodeAt(0));
-        audio.decodeAudioData(bytes.buffer).then((buffer) => buffers[group].push(buffer), () => {});
-      }
-    }
-  }
-  // Plays a random recording from the group, avoiding the same one twice in a row.
-  const sample = (group, volume, delay = 0) => withAudio(() => {
-    const all = buffers[group];
-    const choices = all.length > 1 ? all.filter((b) => b !== lastPlayed[group]) : all;
-    if (!choices.length) return;
-    const source = audio.createBufferSource();
-    const gain = audio.createGain();
-    source.buffer = lastPlayed[group] = choices[Math.floor(Math.random() * choices.length)];
-    gain.gain.value = volume;
-    source.connect(gain).connect(audio.destination);
-    source.start(audio.currentTime + delay);
-  });
-
-  const sounds = {
-    // The cry starts just after the blow, so both can be heard.
-    blow: (beaten) => {
-      sample('sword', 0.35);
-      sample(beaten ? 'monsterBeaten' : Art.monsters[battle.monster].voice, 0.55, 0.08);
-    },
-    knightHurt: (beaten) => sample(beaten ? 'knightBeaten' : 'knightHurt', 0.7),
-    test: () => play([[523, 0, 0.12], [784, 0.09, 0.2]]),
-    win: () => play([[523, 0, 0.16], [659, 0.14, 0.16], [784, 0.28, 0.16], [1047, 0.42, 0.45]]),
-    lose: () => play([[392, 0, 0.22], [330, 0.2, 0.22], [262, 0.4, 0.45]]),
-  };
-  const soundLabel = () => (saved.sound ? 'Dźwięk: włączony' : 'Dźwięk: wyłączony');
+  const audio = createAudio({ effectsOn: () => saved.sound });
+  const soundLabel = () => (saved.sound ? 'Odgłosy: włączone' : 'Odgłosy: wyłączone');
   function toggleSound() {
     saved.sound = !saved.sound;
     save();
     $('menu-sound').textContent = soundLabel();
-    if (saved.sound) sounds.test();
-    else if (audio) audio.suspend().catch(() => {});
+    audio.chime();
   }
 
-  // ---------- Motion ----------
   const isCalm = () => (saved.motion === null ? systemCalm.matches : !saved.motion);
   const motionLabel = () => (isCalm() ? 'Animacje: wyłączone' : 'Animacje: włączone');
   function toggleMotion() {
@@ -123,19 +64,32 @@
   }
 
   // ---------- State ----------
-  // phase: menu | question | hit | feedback
+  // phase: menu | join | setup | question | hit | feedback
   let phase = 'menu';
+  let team = 1; // number of players
+  let pads = [null, null]; // gamepad index of each player in a two-player game
+  let missing = null; // player whose gamepad was disconnected
+  let setupPlayer = 0;
+  let pickers = [];
   let battle = null;
-  let picker = null;
   let question = null;
   let acceptAt = 0;
   let pauseWhenReady = false;
   let padConnected = false;
+  let repeatTimer = 0;
 
   const guard = (ms) => { acceptAt = performance.now() + ms; };
   const ready = () => performance.now() >= acceptAt;
   const dialogOpen = () => !$('dialog').hidden;
   const focus = (el) => el.focus({ preventScroll: true });
+  const unfocus = () => { if (document.activeElement) document.activeElement.blur(); };
+  const knightArt = (i) => Art.knights[team === 1 ? 'solo' : TEAM[i].id];
+  const hero = (i) => $(`hero-${i}`);
+  const modeOf = (i) => saved.players[i].mode;
+
+  function showScreen(name) {
+    for (const id of ['menu', 'join', 'setup', 'battle']) $(id).hidden = id !== name;
+  }
 
   // ---------- Menu ----------
   const defaultStatus = () =>
@@ -144,33 +98,157 @@
   function showMenu() {
     phase = 'menu';
     pauseWhenReady = false;
+    missing = null;
+    quiet();
     closeDialog();
-    $('battle').hidden = true;
-    $('menu').hidden = false;
+    showScreen('menu');
     $('menu-status').textContent = defaultStatus();
-    focus($('start'));
+    focus($(team === 2 ? 'two-players' : 'one-player'));
   }
 
-  function toggleTable(button, n) {
-    const on = !saved.tables.includes(n);
-    saved.tables = ALL_TABLES.filter((t) => (t === n ? on : saved.tables.includes(t)));
-    button.setAttribute('aria-pressed', on);
+  function choosePlayers(count) {
+    team = count;
+    pads = [null, null];
+    if (count === 2) showJoin();
+    else showSetup(0);
+  }
+
+  // ---------- Joining: each player presses A on their own gamepad ----------
+  function showJoin() {
+    phase = 'join';
+    showScreen('join');
+    TEAM.forEach((_, i) => { $(`join-art-${i}`).innerHTML = knightArt(i); });
+    renderJoin();
+    unfocus();
+    guard(QUESTION_GUARD);
+  }
+
+  function renderJoin() {
+    const next = pads.indexOf(null);
+    TEAM.forEach((_, i) => {
+      $(`join-${i}`).classList.toggle('joined', pads[i] !== null);
+      $(`join-text-${i}`).textContent = pads[i] !== null ? 'Gotowy!' : i === next ? 'Naciśnij A na swoim padzie' : 'Poczekaj chwilę';
+    });
+  }
+
+  function join(padIndex) {
+    if (pads.includes(padIndex)) return;
+    pads[pads.indexOf(null)] = padIndex;
+    audio.chime();
+    renderJoin();
+    if (pads.includes(null)) return;
+    guard(1000);
+    setTimeout(() => { if (phase === 'join') showSetup(0); }, 700);
+  }
+
+  // ---------- Setup: what each player practises ----------
+  function showSetup(player) {
+    phase = 'setup';
+    setupPlayer = player;
+    showScreen('setup');
+    $('setup').dataset.team = team === 2 ? TEAM[player].id : '';
+    $('setup-art').innerHTML = knightArt(player);
+    $('setup-title').textContent = team === 2 ? TEAM[player].name : 'Co ćwiczymy?';
+    $('setup-next').textContent = team === 2 && player === 0 ? 'Dalej' : 'Do walki!';
+    renderSetup();
+    focus($('setup-next'));
+    guard(QUESTION_GUARD);
+  }
+
+  function tile(label, pressed, onClick) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.setAttribute('aria-pressed', pressed);
+    button.addEventListener('click', () => onClick(button));
+    return button;
+  }
+
+  // Keeps the list in its original order when an item is switched on or off.
+  const toggled = (all, chosen, items, on) =>
+    all.filter((x) => (items.includes(x) ? on : chosen.includes(x)));
+
+  function renderSetup() {
+    const player = saved.players[setupPlayer];
+    $('setup-status').textContent = '';
+    for (const mode of ['table', 'symbols']) {
+      $(`mode-${mode}`).setAttribute('aria-pressed', player.mode === mode);
+      $(`range-${mode}`).hidden = player.mode !== mode;
+    }
+    $('tables').replaceChildren(...ALL_TABLES.map((n) => tile(n, player.tables.includes(n), (button) => {
+      const on = !player.tables.includes(n);
+      player.tables = toggled(ALL_TABLES, player.tables, [n], on);
+      button.setAttribute('aria-pressed', on);
+      save();
+    })));
+
+    const labels = { letters: 'Litery', polish: 'Polskie litery', numbers: 'Liczby' };
+    $('range-symbols').replaceChildren(...Object.entries(Logic.SYMBOL_GROUPS).map(([group, symbols]) => {
+      const row = document.createElement('div');
+      row.className = 'symbol-group';
+      const tiles = document.createElement('div');
+      tiles.className = 'tiles';
+      const allOn = () => symbols.every((s) => player.symbols.includes(s));
+      const set = (items, on) => {
+        player.symbols = toggled(ALL_SYMBOLS, player.symbols, items, on);
+        symbols.forEach((s, i) => tiles.children[i].setAttribute('aria-pressed', player.symbols.includes(s)));
+        whole.setAttribute('aria-pressed', allOn());
+        save();
+      };
+      const whole = tile(labels[group], allOn(), () => set(symbols, !allOn()));
+      whole.className = 'whole';
+      tiles.append(...symbols.map((s) => tile(s, player.symbols.includes(s), () => {
+        const on = !player.symbols.includes(s);
+        set([s], on);
+        if (on) audio.speak(s);
+      })));
+      row.append(whole, tiles);
+      return row;
+    }));
+  }
+
+  function setMode(mode) {
+    saved.players[setupPlayer].mode = mode;
     save();
+    renderSetup();
   }
 
-  function startGame() {
-    if (!saved.tables.length) {
-      $('menu-status').textContent = 'Wybierz przynajmniej jedną liczbę.';
-      focus($('tables').firstElementChild);
+  function finishSetup() {
+    const player = saved.players[setupPlayer];
+    if (player.mode === 'table' && !player.tables.length) {
+      $('setup-status').textContent = 'Wybierz przynajmniej jedną liczbę.';
       return;
     }
-    picker = Logic.createPicker(saved.tables, saved.weights);
-    $('menu').hidden = true;
-    $('battle').hidden = false;
-    enterBattle(Logic.startBattle());
+    if (player.mode === 'symbols' && !Logic.canPlaySymbols(player.symbols)) {
+      $('setup-status').textContent = player.symbols.length < Logic.MIN_SYMBOLS
+        ? `Wybierz przynajmniej ${Logic.MIN_SYMBOLS} znaki.`
+        : 'Dodaj jeszcze jeden znak: Ó i U brzmią tak samo.';
+      return;
+    }
+    if (team === 2 && setupPlayer === 0) showSetup(1);
+    else startGame();
+  }
+
+  function leaveSetup() {
+    if (setupPlayer === 1) showSetup(0);
+    else showMenu();
   }
 
   // ---------- Battle ----------
+  function startGame() {
+    pickers = saved.players.slice(0, team).map((player) => (player.mode === 'table'
+      ? Logic.createTablePicker(player.tables, player.weights)
+      : Logic.createSymbolPicker(player.symbols, player.weights)));
+    $('battle').classList.toggle('duo', team === 2);
+    $('fighter-1').hidden = team === 1;
+    for (let i = 0; i < team; i++) {
+      hero(i).innerHTML = knightArt(i);
+      $(`name-${i}`).textContent = team === 1 ? 'Ty' : TEAM[i].short;
+    }
+    showScreen('battle');
+    enterBattle(Logic.startBattle(0, Array(team).fill(Logic.PLAYER_HP)));
+  }
+
   function enterBattle(next) {
     battle = next;
     closeDialog();
@@ -183,95 +261,139 @@
 
   const HEART = '<svg viewBox="0 0 24 24" class="CLASS"><path d="M12 21C5 15 2 12 2 8a5 5 0 0 1 10-2 5 5 0 0 1 10 2c0 4-3 7-10 13z"/></svg>';
   function renderHealth() {
-    const maxMonster = Logic.MONSTER_HP[battle.monster];
     const repeat = (max, hp, html) =>
       Array.from({ length: max }, (_, i) => html.replace('CLASS', i < hp ? '' : 'lost')).join('');
-    $('player-hp').innerHTML = repeat(Logic.PLAYER_HP, battle.playerHp, HEART);
-    $('player-hp').setAttribute('aria-label', `Twoje HP: ${battle.playerHp} z ${Logic.PLAYER_HP}`);
-    $('monster-hp').innerHTML = repeat(maxMonster, battle.monsterHp, '<i class="CLASS"></i>');
-    $('monster-hp').setAttribute('aria-label', `HP potwora: ${battle.monsterHp} z ${maxMonster}`);
-    $('streak').textContent = battle.streak % 3 === 2 ? 'Następny cios podwójny!' : '';
+    battle.players.forEach((player, i) => {
+      const box = $(`hp-${i}`);
+      const resting = team === 2 && player.hp === 0;
+      const left = Logic.HITS_TO_REVIVE - player.rescue;
+      $(`fighter-${i}`).classList.toggle('fallen', resting);
+      if (resting) box.textContent = `Wraca po ${left} ${left === 1 ? 'ciosie' : 'ciosach'}`;
+      else box.innerHTML = repeat(Logic.PLAYER_HP, player.hp, HEART);
+      box.setAttribute('aria-label', resting ? box.textContent : `HP: ${player.hp} z ${Logic.PLAYER_HP}`);
+    });
+    $('monster-hp').innerHTML = repeat(battle.monsterMaxHp, battle.monsterHp, '<i class="CLASS"></i>');
+    $('monster-hp').setAttribute('aria-label', `HP potwora: ${battle.monsterHp} z ${battle.monsterMaxHp}`);
+  }
+
+  function renderTurn() {
+    $('battle').dataset.team = team === 2 ? TEAM[battle.turn].id : '';
+    for (let i = 0; i < team; i++) $(`fighter-${i}`).classList.toggle('waiting', i !== battle.turn);
+    const double = battle.players[battle.turn].streak % 3 === 2;
+    $('turn').textContent = team === 2 ? `Teraz ${TEAM[battle.turn].short.toLowerCase()}!` : '';
+    $('turn').hidden = team === 1;
+    $('double').textContent = double ? 'Podwójny cios!' : '';
   }
 
   const answerButton = (slot) => document.querySelector(`[data-slot="${slot}"]`);
 
   function askQuestion() {
-    question = picker.next();
+    question = pickers[battle.turn].next();
     phase = 'question';
+    renderTurn();
+    const spoken = question.symbol !== undefined;
     $('feedback').hidden = true;
     $('answers').hidden = false;
-    $('question').textContent = `${question.x} × ${question.y}`;
+    $('answers').classList.toggle('spoken', spoken);
+    $('question').hidden = spoken;
+    $('listen').hidden = !spoken;
+    $('question').textContent = spoken ? '' : `${question.x} × ${question.y}`;
     SLOTS.forEach((slot, i) => {
       const button = answerButton(slot);
       button.classList.remove('good', 'bad');
       button.querySelector('span').textContent = question.answers[i];
     });
-    if (document.activeElement) document.activeElement.blur();
+    unfocus();
     guard(QUESTION_GUARD);
     if (pauseWhenReady) pause();
+    else sayQuestion();
   }
 
+  // ---------- Reading symbols aloud ----------
+  function quiet() {
+    clearTimeout(repeatTimer);
+    audio.hush();
+  }
+  function sayQuestion() {
+    quiet();
+    if (phase !== 'question' || question.symbol === undefined) return;
+    audio.speak(question.symbol);
+    repeatTimer = setTimeout(sayQuestion, REPEAT_SPEECH);
+  }
+
+  // ---------- Answering ----------
   function answer(slot) {
     if (phase !== 'question' || dialogOpen() || !ready()) return;
     phase = 'hit';
-    const value = question.answers[SLOTS.indexOf(slot)];
-    const correct = value === question.product;
-    picker.record(question.key, correct);
+    quiet();
+    const active = battle.turn;
+    const correct = question.answers[SLOTS.indexOf(slot)] === question.correct;
+    pickers[active].record(question.key, correct);
     save();
     battle = Logic.applyAnswer(battle, correct);
     answerButton(slot).classList.add(correct ? 'good' : 'bad');
 
     if (correct) {
-      const length = swordAttack(battle.damage, () => {
-        sounds.blow(battle.monsterHp === 0);
+      const length = swordAttack(hero(active), battle.damage, () => {
+        audio.blow(Art.monsters[battle.monster].voice, battle.monsterHp === 0);
+        if (battle.revived !== null) audio.chime();
         renderHealth();
       });
-      setTimeout(battle.monsterHp === 0 ? monsterDefeated : askQuestion, length);
+      setTimeout(battle.monsterHp === 0 ? monsterDefeated : nextTurn, length);
     } else {
-      monsterAttack(() => {
-        sounds.knightHurt(battle.playerHp === 0);
-        input.rumble();
+      const beaten = battle.players[active].hp === 0;
+      monsterAttack(hero(active), () => {
+        audio.knightHurt(beaten);
+        input.rumble(team === 2 ? pads[active] : null);
         renderHealth();
       });
       setTimeout(showFeedback, HIT_TIME);
     }
   }
 
+  function nextTurn() {
+    battle = Logic.passTurn(battle);
+    askQuestion();
+  }
+
   function showFeedback() {
     phase = 'feedback';
-    $('feedback-title').textContent = `${question.x} × ${question.y} to ${question.product}`;
-    $('hint').textContent = question.hint;
-    // Facts with 1 or 10 have no easier steps to show.
-    const trivial = question.hint.split('=').length === 2;
-    $('hint').hidden = trivial;
-    document.querySelector('.feedback-label').hidden = trivial;
+    const spoken = question.symbol !== undefined;
+    $('feedback').classList.toggle('spoken', spoken);
+    $('feedback-title').textContent = spoken ? question.symbol : `${question.x} × ${question.y} to ${question.correct}`;
+    // Symbols have no hint, and facts with 1 or 10 have no easier steps to show.
+    const hint = spoken || question.hint.split('=').length === 2 ? '' : question.hint;
+    $('hint').textContent = hint;
+    $('hint').hidden = $('hint-label').hidden = !hint;
     $('answers').hidden = true;
     $('feedback').hidden = false;
     focus($('continue'));
     guard(SCREEN_GUARD);
     if (pauseWhenReady) pause();
+    else if (spoken) audio.speak(question.symbol);
   }
 
   function continueAfterFeedback() {
-    if (battle.playerHp > 0) return askQuestion();
-    sounds.lose();
+    quiet();
+    if (!Logic.isLost(battle)) return nextTurn();
+    audio.lose();
     openDialog({
       art: Art.monsters[battle.monster].art,
       title: 'Tym razem wygrał potwór',
-      text: 'Odzyskujesz wszystkie serca i możesz spróbować jeszcze raz.',
-      buttons: [['Jeszcze raz!', () => enterBattle(Logic.startBattle(battle.monster))], ['Wróć do menu', showMenu]],
+      text: team === 2 ? 'Odzyskujecie wszystkie serca i możecie spróbować jeszcze raz.' : 'Odzyskujesz wszystkie serca i możesz spróbować jeszcze raz.',
+      buttons: [['Jeszcze raz!', () => enterBattle(Logic.restartBattle(battle))], ['Wróć do menu', showMenu]],
     });
   }
 
   function monsterDefeated() {
-    sounds.win();
+    audio.win();
     const name = Art.monsters[battle.monster].name;
     if (battle.monster === Logic.MONSTER_HP.length - 1) {
       openDialog({
-        art: Art.hero,
+        art: battle.players.map((_, i) => knightArt(i)).join(''),
         title: 'Wszystkie potwory pokonane!',
         text: `${name} oddaje koronę. Brawo!`,
-        buttons: [['Zagraj od nowa', () => enterBattle(Logic.startBattle())], ['Wróć do menu', showMenu]],
+        buttons: [['Zagraj od nowa', startGame], ['Wróć do menu', showMenu]],
       });
       return;
     }
@@ -279,7 +401,7 @@
     openDialog({
       art: Art.monsters[next.monster].art,
       title: `${name} pokonany!`,
-      text: `Teraz czeka na ciebie ${Art.monsters[next.monster].name}.`,
+      text: `Teraz czeka na ${team === 2 ? 'was' : 'ciebie'} ${Art.monsters[next.monster].name}.`,
       buttons: [['Walcz dalej', () => enterBattle(next)], ['Wróć do menu', showMenu]],
     });
   }
@@ -324,7 +446,7 @@
 
   // The knight leaps at the monster and hits its head, once per point of damage.
   // Returns the length of the whole attack.
-  function swordAttack(blows, onImpact) {
+  function swordAttack(hero, blows, onImpact) {
     const target = $('monster');
     if (isCalm()) {
       onImpact();
@@ -334,14 +456,14 @@
     const FIRST_BLOW = 520;
     const BETWEEN = 340;
     const lastBlow = FIRST_BLOW + BETWEEN * (blows - 1);
-    const knight = drawing($('hero'));
+    const knight = drawing(hero);
     const monster = drawing(target);
     const headY = monster.top + Art.monsters[battle.monster].head * monster.unit;
     // The knight shrinks a little around the shoulder (126, 114) to stay on screen while in the air.
     // In the final pose the middle of the blade is then at about (189, 128), and it sinks slightly into the head.
     const dx = monster.x - knight.x - 89 * knight.unit;
     const dy = headY + 12 * monster.unit - (knight.top + 128 * knight.unit);
-    $('hero').style.transformOrigin = `calc(50% + ${26 * knight.unit}px) calc(50% + ${14 * knight.unit}px)`;
+    hero.style.transformOrigin = `calc(50% + ${26 * knight.unit}px) calc(50% + ${14 * knight.unit}px)`;
     const spot = (x, y) => ({ transform: `translate(${dx * x}px, ${dy * y}px) scale(${x ? 0.88 : 1})` });
     const turn = (degrees, easing = 'ease-out') => ({ transform: `rotate(${degrees}deg)`, easing });
 
@@ -359,9 +481,9 @@
     }
     body.push([lastBlow + 130, spot(1, 1)], [lastBlow + 480, spot(0, 0)]);
     arm.push([lastBlow + 480, turn(0)]);
-    animateAt($('hero'), body);
-    animateAt($('hero').querySelector('.sword-arm'), arm);
-    animateAt($('hero').querySelector('.shadow'), [
+    animateAt(hero, body);
+    animateAt(hero.querySelector('.sword-arm'), arm);
+    animateAt(hero.querySelector('.shadow'), [
       [0, { opacity: 0.16 }], [120, { opacity: 0 }], [lastBlow + 380, { opacity: 0 }], [lastBlow + 480, { opacity: 0.16 }],
     ]);
     return lastBlow + 830;
@@ -373,7 +495,7 @@
       flyStar([x, y], [x + sx * reach, y + sy * reach], { duration: 450, color: '#f5c242', size: 4, fade: true });
     }
     const figure = target.querySelector('svg');
-    if (!last) sounds.blow(false);
+    if (!last) audio.blow(Art.monsters[battle.monster].voice, false);
     else {
       onImpact();
       showDamage(target);
@@ -385,8 +507,7 @@
     figure.animate(['none', 'scale(1.18, .68)', 'scale(.94, 1.08)', 'none'].map((transform) => ({ transform })), { duration: 320, easing: 'ease-out' });
   }
 
-  function monsterAttack(onImpact) {
-    const hero = $('hero');
+  function monsterAttack(hero, onImpact) {
     const hit = () => { onImpact(); showDamage(hero); };
     if (isCalm()) { hit(); return; }
     $('monster').animate([{ transform: 'none' }, { transform: 'translateX(-14%)' }, { transform: 'none' }], { duration: 380, easing: 'ease-out' });
@@ -399,10 +520,11 @@
   }
 
   // ---------- Dialog ----------
-  function openDialog({ art = '', title, text, buttons }) {
+  function openDialog({ art = '', title, text = '', html = '', buttons }) {
     $('dialog-art').innerHTML = art;
     $('dialog-title').textContent = title;
     $('dialog-text').textContent = text;
+    if (html) $('dialog-text').innerHTML = html;
     $('dialog-buttons').replaceChildren(...buttons.map(([label, run], i) => {
       const button = document.createElement('button');
       button.type = 'button';
@@ -417,36 +539,57 @@
     guard(SCREEN_GUARD);
   }
   function closeDialog() {
+    paused = false;
     $('dialog').hidden = true;
     $('battle').inert = false;
   }
 
   let paused = false;
+  function pauseText() {
+    if (missing !== null) return `Pad ${TEAM[missing].of} jest odłączony. Podłącz go i naciśnij na nim dowolny przycisk.`;
+    return padConnected ? 'Potwór grzecznie czeka.' : 'Potwór grzecznie czeka. Kontroler nie jest podłączony.';
+  }
   function pause() {
     pauseWhenReady = false;
-    if (dialogOpen()) return;
-    paused = true;
+    if (dialogOpen()) {
+      if (paused) $('dialog-text').textContent = pauseText();
+      return;
+    }
+    quiet();
     openDialog({
       title: 'Pauza',
-      text: padConnected ? 'Potwór grzecznie czeka.' : 'Potwór grzecznie czeka. Kontroler nie jest podłączony.',
+      text: pauseText(),
       buttons: [
         ['Wracam do walki', resume],
         [soundLabel(), (button) => { toggleSound(); button.textContent = soundLabel(); }],
-        ['Wróć do menu', () => { paused = false; showMenu(); }],
+        ['Wróć do menu', showMenu],
       ],
     });
+    paused = true;
     guard(QUESTION_GUARD);
   }
   function resume() {
-    paused = false;
     closeDialog();
+    missing = null;
     if (phase === 'feedback') focus($('continue'));
+    sayQuestion();
     guard(QUESTION_GUARD);
   }
 
+  function showCredits() {
+    openDialog({
+      title: 'Autorzy nagrań',
+      html: '<p>Litery: <a href="https://commons.wikimedia.org/wiki/File:Polish_Alphabet.oga">Polish Alphabet</a>, Wyksztalcioch, domena publiczna.</p><p>Liczby (nagrania przycięte i wyrównane, Wikimedia Commons):</p><ul><li><a href="https://commons.wikimedia.org/wiki/File:Pl-zero.ogg">0</a>: Halibutt (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>)</li><li><a href="https://commons.wikimedia.org/wiki/File:Pl-jeden.ogg">1</a>, <a href="https://commons.wikimedia.org/wiki/File:Pl-dwa.ogg">2</a>, <a href="https://commons.wikimedia.org/wiki/File:Pl-cztery.ogg">4</a>, <a href="https://commons.wikimedia.org/wiki/File:Pl-sze%C5%9B%C4%87.ogg">6</a>: Derbeth (<a href="https://creativecommons.org/licenses/by/2.5/">CC BY 2.5</a>)</li><li><a href="https://commons.wikimedia.org/wiki/File:Pl-trzy.ogg">3</a>: Marcowy zając (<a href="https://creativecommons.org/licenses/by/2.5/">CC BY 2.5</a>)</li><li><a href="https://commons.wikimedia.org/wiki/File:Pl-pi%C4%99%C4%87.ogg">5</a>, <a href="https://commons.wikimedia.org/wiki/File:Pl-siedem.ogg">7</a>, <a href="https://commons.wikimedia.org/wiki/File:Pl-osiem.ogg">8</a>, <a href="https://commons.wikimedia.org/wiki/File:Pl-dziewi%C4%99%C4%87.ogg">9</a>, <a href="https://commons.wikimedia.org/wiki/File:Pl-dziesi%C4%99%C4%87.ogg">10</a>: Equadus (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>)</li></ul><p>Odgłosy walki: OpenGameArt, CC0.</p>',
+      buttons: [['Wróć', () => { closeDialog(); focus($('credits')); }]],
+    });
+  }
+
   // ---------- Input ----------
+  const activeLayer = () =>
+    $(dialogOpen() ? 'dialog' : phase === 'question' || phase === 'hit' ? 'answers' : phase);
+
   function moveFocus(direction) {
-    const layer = dialogOpen() ? $('dialog') : phase === 'menu' ? $('menu') : $('feedback');
+    const layer = activeLayer();
     const buttons = [...layer.querySelectorAll('button')].filter((b) => b.offsetParent);
     const current = document.activeElement;
     if (!buttons.includes(current)) { if (buttons[0]) focus(buttons[0]); return; }
@@ -467,65 +610,101 @@
     if (best) { focus(best); best.scrollIntoView({ block: 'nearest' }); }
   }
 
+  // With two gamepads only the active knight's one may answer. If a gamepad is missing,
+  // the players pass the remaining one between them.
+  const mayAct = (source, padIndex) =>
+    source !== 'pad' || team === 1 || pads.includes(null) || pads[battle.turn] === padIndex;
+
   const KEY_SLOTS = { up: 'y', left: 'x', right: 'b', down: 'a' };
-  function onAction(action, source) {
-    wakeAudio();
+  function onAction(action, source, padIndex) {
+    audio.wake();
+    if (source === 'pad' && missing !== null && !pads.includes(padIndex)) { reassign(padIndex); return; }
+
+    if (!dialogOpen() && phase === 'join' && source === 'pad' && action === 'a' && !pads.includes(padIndex)) {
+      if (ready()) join(padIndex);
+      return;
+    }
     if (action === 'start') {
       if (dialogOpen()) { if (paused && ready()) resume(); }
       else if (phase === 'question' || phase === 'feedback') pause();
       return;
     }
-    if (!dialogOpen() && phase === 'hit') return;
-    if (!dialogOpen() && phase === 'question') {
-      // Arrow keys mirror the on-screen layout; the D-pad does not answer, to avoid accidents.
-      const slot = SLOTS.includes(action) ? action : source === 'key' && KEY_SLOTS[action];
-      if (slot) answer(slot);
-      return;
+    if (!dialogOpen()) {
+      if (phase === 'hit') return;
+      if ((phase === 'question' || phase === 'feedback') && !mayAct(source, padIndex)) return;
+      if (phase === 'question') {
+        // Arrow keys mirror the on-screen layout; the D-pad does not answer, to avoid accidents.
+        const slot = SLOTS.includes(action) ? action : source === 'key' && KEY_SLOTS[action];
+        if (slot) answer(slot);
+        else sayQuestion();
+        return;
+      }
+      if (action === 'b' && ready()) {
+        if (phase === 'setup') leaveSetup();
+        else if (phase === 'join') showMenu();
+        return;
+      }
     }
     if (action in KEY_SLOTS) moveFocus(action);
     else if (action === 'a' && ready()) {
       const current = document.activeElement;
       if (current && current.matches('button')) current.click();
-      else moveFocus('down');
+      else if (phase !== 'join') moveFocus('down');
     }
+  }
+
+  function reassign(padIndex) {
+    pads[missing] = padIndex;
+    missing = null;
+    if (paused) $('dialog-text').textContent = 'Pad działa. Można wracać do walki!';
+    guard(QUESTION_GUARD);
   }
 
   const input = startInput({
     onAction,
-    onConnect() {
-      wakeAudio();
+    onConnect(pad) {
+      audio.wake();
       padConnected = true;
       pauseWhenReady = false;
-      if (phase === 'menu') $('menu-status').textContent = defaultStatus();
+      if (missing !== null) reassign(pad.index);
+      else if (phase === 'join' && !dialogOpen() && pads.includes(null)) join(pad.index);
+      else if (phase === 'menu') $('menu-status').textContent = defaultStatus();
     },
-    onDisconnect(remaining) {
+    onDisconnect(index, remaining) {
       padConnected = remaining > 0;
-      if (padConnected) return;
-      if (phase === 'menu') $('menu-status').textContent = 'Kontroler został odłączony.';
-      else if (phase === 'hit') pauseWhenReady = true;
-      else pause();
+      const player = team === 2 ? pads.indexOf(index) : -1;
+      if (player >= 0) pads[player] = null;
+      if (phase === 'menu') {
+        if (!padConnected) $('menu-status').textContent = 'Kontroler został odłączony.';
+      } else if (phase === 'join') {
+        renderJoin();
+      } else if (phase !== 'setup' && (player >= 0 || !padConnected)) {
+        if (player >= 0) missing = player;
+        if (phase === 'hit' && !dialogOpen()) pauseWhenReady = true;
+        else pause();
+      }
     },
   });
 
-  // ---------- Setup ----------
-  for (const type of ['pointerdown', 'pointerup', 'keydown']) document.addEventListener(type, wakeAudio, true);
-  $('hero').innerHTML = Art.hero;
+  // ---------- Setup of the page ----------
+  for (const type of ['pointerdown', 'pointerup', 'keydown']) document.addEventListener(type, audio.wake, true);
   $('menu-monsters').innerHTML = Art.monsters.map((m) => m.art).join('');
-  for (const n of ALL_TABLES) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = n;
-    button.setAttribute('aria-pressed', saved.tables.includes(n));
-    button.addEventListener('click', () => toggleTable(button, n));
-    $('tables').append(button);
-  }
+  $('one-player').addEventListener('click', () => choosePlayers(1));
+  $('two-players').addEventListener('click', () => choosePlayers(2));
+  $('join-shared').addEventListener('click', () => showSetup(0));
+  $('join-back').addEventListener('click', showMenu);
+  $('mode-table').addEventListener('click', () => setMode('table'));
+  $('mode-symbols').addEventListener('click', () => setMode('symbols'));
+  $('setup-next').addEventListener('click', () => { if (ready()) finishSetup(); });
+  $('setup-back').addEventListener('click', leaveSetup);
   for (const slot of SLOTS) answerButton(slot).addEventListener('click', () => answer(slot));
-  $('start').addEventListener('click', startGame);
+  $('listen').addEventListener('click', sayQuestion);
   $('continue').addEventListener('click', () => { if (phase === 'feedback' && ready()) continueAfterFeedback(); });
   $('menu-sound').textContent = soundLabel();
   $('menu-sound').addEventListener('click', toggleSound);
   $('menu-motion').textContent = motionLabel();
   $('menu-motion').addEventListener('click', toggleMotion);
+  $('credits').addEventListener('click', showCredits);
   $('fullscreen').hidden = !document.fullscreenEnabled;
   $('fullscreen').addEventListener('click', () => {
     if (document.fullscreenElement) document.exitFullscreen();

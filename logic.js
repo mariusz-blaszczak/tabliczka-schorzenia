@@ -11,6 +11,19 @@
   const MONSTER_HP = [5, 6, 7, 8, 10];
   const QUESTIONS_BEFORE_RETRY = 2;
   const MAX_WEIGHT = 10;
+  const TEAM_MONSTER_FACTOR = 1.5;
+  const HITS_TO_REVIVE = 3;
+  const REVIVED_HP = 2;
+
+  // Q, V and X are not part of the Polish alphabet.
+  const SYMBOL_GROUPS = {
+    letters: [...'ABCDEFGHIJKLMNOPRSTUWYZ'],
+    polish: [...'ĄĆĘŁŃÓŚŹŻ'],
+    numbers: ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'],
+  };
+  const MIN_SYMBOLS = 4;
+  // Symbols that can sound the same when read aloud.
+  const SOUND_ALIKE = { Ó: 'U', U: 'Ó' };
 
   // 6x7 and 7x6 are the same fact.
   const factKey = (a, b) => `${Math.min(a, b)}x${Math.max(a, b)}`;
@@ -57,9 +70,19 @@
     return `${head} = ${x} × 5 + ${x} × ${y - 5} = ${x * 5} + ${x * (y - 5)} = ${p}`;
   }
 
-  // Chooses questions: missed facts return after two others and are drawn more often later.
-  function createPicker(tables, weights = {}, rng = Math.random) {
-    const facts = buildFacts(tables);
+  function tableQuestion(fact, rng) {
+    const [x, y] = rng() < 0.5 ? [fact.a, fact.b] : [fact.b, fact.a];
+    return { key: fact.key, x, y, correct: x * y, answers: makeAnswers(x, y, rng), hint: makeHint(x, y) };
+  }
+
+  function symbolQuestion(symbol, symbols, rng) {
+    const others = shuffle(symbols.filter((s) => s !== symbol && s !== SOUND_ALIKE[symbol]), rng);
+    // Among the wrong answers a sound-alike pair is harmless: neither is the symbol being read.
+    return { key: symbol, symbol, correct: symbol, answers: shuffle([symbol, ...others.slice(0, 3)], rng) };
+  }
+
+  // Chooses questions: missed ones return after two others and are drawn more often later.
+  function createPicker(items, makeQuestion, weights = {}, rng = Math.random) {
     let lastKey = null;
     let retries = [];
 
@@ -68,11 +91,11 @@
       const due = retries.find((r) => r.wait < 0 && r.key !== lastKey);
       if (due) {
         retries = retries.filter((r) => r !== due);
-        return facts.find((f) => f.key === due.key);
+        return items.find((f) => f.key === due.key);
       }
       const waiting = new Set(retries.map((r) => r.key));
-      let pool = facts.filter((f) => f.key !== lastKey && !waiting.has(f.key));
-      if (!pool.length) pool = facts.filter((f) => f.key !== lastKey);
+      let pool = items.filter((f) => f.key !== lastKey && !waiting.has(f.key));
+      if (!pool.length) pool = items.filter((f) => f.key !== lastKey);
       const weightOf = (f) => weights[f.key] || 1;
       let roll = rng() * pool.reduce((sum, f) => sum + weightOf(f), 0);
       return pool.find((f) => (roll -= weightOf(f)) < 0) || pool[pool.length - 1];
@@ -81,10 +104,9 @@
     return {
       weights,
       next() {
-        const fact = choose();
-        lastKey = fact.key;
-        const [x, y] = rng() < 0.5 ? [fact.a, fact.b] : [fact.b, fact.a];
-        return { key: fact.key, x, y, product: x * y, answers: makeAnswers(x, y, rng), hint: makeHint(x, y) };
+        const item = choose();
+        lastKey = item.key;
+        return makeQuestion(item, rng);
       },
       record(key, correct) {
         const weight = weights[key] || 1;
@@ -99,23 +121,70 @@
     };
   }
 
-  function startBattle(monster = 0, playerHp = PLAYER_HP) {
-    return { monster, playerHp, monsterHp: MONSTER_HP[monster], streak: 0, damage: 0 };
+  const createTablePicker = (tables, weights, rng) =>
+    createPicker(buildFacts(tables), tableQuestion, weights, rng);
+
+  const canPlaySymbols = (symbols) =>
+    symbols.length >= MIN_SYMBOLS && symbols.every((s) => symbols.filter((o) => o !== s && o !== SOUND_ALIKE[s]).length >= 3);
+
+  const createSymbolPicker = (symbols, weights, rng) =>
+    createPicker(symbols.map((key) => ({ key })), (item, random) => symbolQuestion(item.key, symbols, random), weights, rng);
+
+  // ---------- Battle ----------
+  const monsterMaxHp = (monster, players) =>
+    Math.ceil(MONSTER_HP[monster] * (players > 1 ? TEAM_MONSTER_FACTOR : 1));
+
+  function startBattle(monster = 0, hps = [PLAYER_HP]) {
+    const maxHp = monsterMaxHp(monster, hps.length);
+    const players = hps.map((hp) => ({ hp, streak: 0, rescue: 0 }));
+    return { monster, players, turn: 0, monsterHp: maxHp, monsterMaxHp: maxHp, damage: 0, revived: null };
   }
 
+  // Resolves the active player's answer. The turn does not change until passTurn().
   function applyAnswer(battle, correct) {
-    if (!correct) return { ...battle, streak: 0, damage: 1, playerHp: Math.max(0, battle.playerHp - 1) };
-    const streak = battle.streak + 1;
-    const damage = streak % STREAK_FOR_DOUBLE === 0 ? 2 : 1;
-    return { ...battle, streak, damage, monsterHp: Math.max(0, battle.monsterHp - damage) };
+    const players = battle.players.map((p) => ({ ...p }));
+    const me = players[battle.turn];
+    if (!correct) {
+      me.streak = 0;
+      me.hp = Math.max(0, me.hp - 1);
+      me.rescue = 0;
+      return { ...battle, players, damage: 1, revived: null };
+    }
+    me.streak++;
+    const damage = me.streak % STREAK_FOR_DOUBLE === 0 ? 2 : 1;
+    let revived = null;
+    const fallen = players.findIndex((p) => p.hp === 0);
+    if (fallen >= 0) {
+      players[fallen].rescue++;
+      if (players[fallen].rescue >= HITS_TO_REVIVE) {
+        players[fallen] = { hp: REVIVED_HP, streak: 0, rescue: 0 };
+        revived = fallen;
+      }
+    }
+    return { ...battle, players, damage, revived, monsterHp: Math.max(0, battle.monsterHp - damage) };
   }
 
-  function nextBattle(battle) {
-    return startBattle(battle.monster + 1, Math.min(PLAYER_HP, battle.playerHp + HEAL_AFTER_WIN));
+  const isLost = (battle) => battle.players.every((p) => p.hp === 0);
+
+  // Gives the turn to the next player who is still standing.
+  function passTurn(battle) {
+    const count = battle.players.length;
+    for (let i = 1; i <= count; i++) {
+      const turn = (battle.turn + i) % count;
+      if (battle.players[turn].hp > 0) return { ...battle, turn };
+    }
+    return battle;
   }
+
+  const restartBattle = (battle) => startBattle(battle.monster, battle.players.map(() => PLAYER_HP));
+
+  const nextBattle = (battle) =>
+    startBattle(battle.monster + 1, battle.players.map((p) => Math.min(PLAYER_HP, p.hp + HEAL_AFTER_WIN)));
 
   return {
-    PLAYER_HP, MONSTER_HP, factKey, buildFacts, makeAnswers, makeHint, createPicker,
-    startBattle, applyAnswer, nextBattle,
+    PLAYER_HP, MONSTER_HP, HITS_TO_REVIVE, SYMBOL_GROUPS, MIN_SYMBOLS, SOUND_ALIKE,
+    factKey, buildFacts, makeAnswers, makeHint, symbolQuestion, canPlaySymbols,
+    createTablePicker, createSymbolPicker,
+    startBattle, applyAnswer, isLost, passTurn, restartBattle, nextBattle,
   };
 });

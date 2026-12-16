@@ -9,6 +9,7 @@
   --x: #2767b5;
   --y: #f5c242;
   --focus: #f5c242;
+  --player: var(--ink);
 }
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
@@ -31,6 +32,9 @@ button {
 button:focus { outline: 5px solid var(--focus); outline-offset: 2px; box-shadow: 0 0 0 10px var(--ink); }
 .primary { background: var(--ink); color: var(--paper); font-size: 1.4em; font-weight: 800; padding: .5em 1.6em; }
 
+[data-team="blue"] { --player: #2767b5; }
+[data-team="green"] { --player: #227347; }
+
 /* Menu */
 .menu {
   min-height: 100%; padding: 1.2rem; text-align: center;
@@ -40,13 +44,31 @@ button:focus { outline: 5px solid var(--focus); outline-offset: 2px; box-shadow:
 .menu-monsters svg { width: min(17vw, 20vh); margin: 0 -.4vmin; display: block; }
 h1 { font-size: clamp(2.2rem, 8.5vmin, 5.5rem); line-height: 1.05; font-weight: 900; letter-spacing: -.02em; text-wrap: balance; }
 .lead { font-size: 1.25em; }
-.tables { display: flex; flex-wrap: wrap; justify-content: center; gap: .8em; max-width: 46em; }
-.tables button { width: 3em; height: 3em; padding: 0; font-size: 1.25em; font-weight: 800; }
-.tables button[aria-pressed="true"] { background: var(--x); color: #fff; }
-.menu-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 1em; }
+.menu h2 { font-size: clamp(1.7rem, 6vmin, 3.6rem); line-height: 1.1; font-weight: 900; }
+.tiles { display: flex; flex-wrap: wrap; justify-content: center; gap: .5em; }
+.tiles button { width: 2.7em; height: 2.7em; min-height: 44px; min-width: 44px; padding: 0; font-weight: 800; }
+.tables .tiles { gap: .8em; }
+.tables .tiles button { width: 3em; height: 3em; font-size: 1.25em; }
+button[aria-pressed="true"] { background: var(--x); color: #fff; }
+.mode { font-size: 1.2em; font-weight: 800; }
+.symbols { display: grid; gap: 1.6vmin; width: min(100%, 1180px); }
+.symbol-group { display: grid; grid-template-columns: 9.5em 1fr; gap: .8em; align-items: center; }
+.symbol-group .tiles { justify-content: flex-start; }
+.setup-head { display: flex; align-items: center; gap: 1em; }
+.setup-head svg { height: 13vh; display: block; }
+.setup-head h2 { color: var(--player); }
+.warning { min-height: 1.4em; font-weight: 800; color: #a52424; }
+.join-cards { display: flex; gap: 3vmin; }
+.join-card { background: var(--paper); border: 4px solid #a9b3bd; border-radius: 1.4em; padding: 2.5vmin; width: min(44vw, 20em); }
+.join-card svg { height: 30vh; width: 100%; display: block; opacity: .45; }
+.join-card strong { font-size: 1.25em; }
+.join-card p { min-height: 2.8em; }
+.join-card.joined { border-color: var(--a); }
+.join-card.joined svg { opacity: 1; }
+.menu-tools { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 1em; }
 .status { min-height: 1.4em; background: var(--paper); border-radius: 1em; padding: .25em 1em; }
 
-#start { margin: .25em 0; }
+.primary { margin: .25em 0; }
 
 /* Battle */
 .battle { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; padding: 2vmin; gap: 1.5vmin; }
@@ -62,16 +84,25 @@ h1 { font-size: clamp(2.2rem, 8.5vmin, 5.5rem); line-height: 1.05; font-weight: 
 .cells .lost { background: #d5d3cd; }
 .figure { flex: 1; min-height: 0; width: 100%; position: relative; }
 .figure svg { width: 100%; height: 100%; display: block; overflow: visible; }
-#hero { z-index: 2; }
+.duo .fighter { width: 31%; }
+.duo .knight .plate { border: 4px solid transparent; }
+.duo .knight:not(.waiting) .plate { border-color: var(--player); }
+.knight { z-index: 3; }
+.knight.waiting { z-index: 2; }
+.pose { transform-origin: 100px 186px; transition: transform .25s, opacity .25s; }
+.duo .waiting .pose { transform: scale(.76); opacity: .75; }
+.duo .waiting .shadow { opacity: .08; }
+/* Lies on the ground, above the answers. */
+.duo .fallen .pose { transform-origin: 100px 100px; transform: translateY(42px) rotate(-82deg) scale(.6); opacity: .85; }
+.duo .fallen .shadow { visibility: hidden; }
 .sword-arm { transform-origin: 126px 114px; }
 #monster svg { transform-origin: 50% 94%; }
-.streak { align-self: center; text-align: center; font-weight: 800; font-size: 1.15em; width: 20%; }
 .damage { position: absolute; left: 50%; top: 12%; font-size: 3.2em; font-weight: 900; color: var(--ink); -webkit-text-stroke: .22em var(--paper); paint-order: stroke fill; pointer-events: none; }
 .star { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 5; }
 
 .answers {
   width: min(100%, 900px); margin: 0 auto; display: grid; gap: 1.2vmin;
-  grid-template: ". y ." 1fr "x q b" 1fr ". a ." 1fr / 1fr 1.15fr 1fr;
+  grid-template: "n y ." 1fr "x q b" 1fr ". a ." 1fr / 1fr 1.15fr 1fr;
 }
 .question { grid-area: q; align-self: center; text-align: center; font-weight: 900; font-size: clamp(2.1rem, 9.5vmin, 6rem); line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .answer {
@@ -80,6 +111,15 @@ h1 { font-size: clamp(2.2rem, 8.5vmin, 5.5rem); line-height: 1.05; font-weight: 
   font-variant-numeric: tabular-nums;
 }
 .answer i { font-style: normal; font-size: .5em; width: 1.7em; height: 1.7em; line-height: 1.7em; border-radius: 50%; color: #fff; flex: none; }
+.answer { border-color: var(--player); }
+.notice { grid-area: n; align-self: center; text-align: center; font-weight: 800; line-height: 1.2; }
+#turn { background: var(--player); color: #fff; border-radius: 1em; padding: .3em .6em; }
+.listen { grid-area: q; place-self: center; color: var(--player); background: none; border: 0; padding: 0; line-height: 0; }
+.listen svg { height: clamp(44px, 11vmin, 110px); }
+/* Letters on the gamepad buttons would be confused with the answers, so only colours remain. */
+.spoken .answer i { font-size: .42em; color: transparent !important; }
+.spoken .answer { font-weight: 900; }
+.feedback.spoken .feedback-title { font-size: clamp(4rem, 20vmin, 11rem); line-height: 1.2; }
 .answer[data-slot="a"] { grid-area: a; } .answer[data-slot="a"] i { background: var(--a); }
 .answer[data-slot="b"] { grid-area: b; } .answer[data-slot="b"] i { background: var(--b); }
 .answer[data-slot="x"] { grid-area: x; } .answer[data-slot="x"] i { background: var(--x); }
@@ -94,16 +134,19 @@ h1 { font-size: clamp(2.2rem, 8.5vmin, 5.5rem); line-height: 1.05; font-weight: 
 .hint { font-size: clamp(1.15rem, 3.9vmin, 2.4rem); font-weight: 700; margin: .1em 0 .6em; text-wrap: balance; }
 
 /* Dialog */
-.dialog { position: fixed; inset: 0; z-index: 10; background: rgb(31 42 68 / .6); display: grid; place-items: center; padding: 1rem; overflow: auto; }
+.dialog { position: fixed; inset: 0; z-index: 10; background: rgb(31 42 68 / .6); display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 1rem; overflow: auto; }
 .dialog-box { background: var(--paper); border-radius: 1.6em; padding: 4vmin; width: min(100%, 34em); text-align: center; }
-.dialog-art svg { height: min(26vh, 15em); display: block; margin: 0 auto; }
+.dialog-art { display: flex; justify-content: center; }
+.dialog-art svg { min-width: 0; max-width: 50%; height: min(26vh, 15em); display: block; margin: 0 auto; }
 .dialog h2 { font-size: clamp(1.8rem, 6vmin, 3.6rem); font-weight: 900; line-height: 1.1; text-wrap: balance; }
-.dialog p { font-size: 1.2em; margin: .6em 0 1.1em; text-wrap: balance; }
+#dialog-text { font-size: 1.2em; margin: .6em 0 1.1em; text-wrap: balance; }
+#dialog-text:has(ul) { font-size: 1em; text-align: left; text-wrap: wrap; }
+#dialog-text ul { margin: .4em 0; padding-left: 1.2em; }
+#dialog-text a { color: var(--x); }
 .dialog-buttons { display: flex; flex-direction: column; align-items: center; gap: 1em; }
 
 /* Short landscape screens (phones) */
 @media (max-height: 480px) {
-  .streak { font-size: 1em; }
   .plate { padding: .15em .8em .25em; }
   .menu-monsters { display: none; }
 }
@@ -111,4 +154,12 @@ h1 { font-size: clamp(2.2rem, 8.5vmin, 5.5rem); line-height: 1.05; font-weight: 
   .answer { gap: .25em; }
   .cells i { width: 10px; }
   .hearts svg { width: 1.2em; }
+  .symbol-group { grid-template-columns: 1fr; }
+  .symbol-group .tiles { justify-content: center; }
+  .duo .plate { padding: .3em .4em; font-size: .85em; }
+  .duo .hearts { gap: 1px; }
+  .duo .hearts svg { width: 1.05em; }
+  .duo .cells { gap: 1px; }
+  .duo .cells i { width: 6px; }
+  .notice { font-size: .85em; }
 }

@@ -45,13 +45,13 @@
   ];
 
   // The sword arm is a separate group so game.js can swing it around the shoulder.
-  const hero = svg(`
-    <path d="M66 108q-34 30-32 74h60z" fill="#d9483b"/>
+  const knight = ({ tabard, plume }) => svg(`<g class="pose">
+    <path d="M66 108q-34 30-32 74h60z" fill="${plume}"/>
     <rect x="70" y="156" width="24" height="31" rx="8" fill="#76839a"/><rect x="104" y="156" width="24" height="31" rx="8" fill="#76839a"/>
     <rect x="62" y="102" width="74" height="66" rx="22" fill="#aab5c6"/>
-    <path d="M76 104h46v62l-23 10-23-10z" fill="#2f6fb5"/>
+    <path d="M76 104h46v62l-23 10-23-10z" fill="${tabard}"/>
     <path d="M99 116v36M85 130h28" stroke="#f5c242" stroke-width="8" stroke-linecap="round"/>
-    <path d="M96 30Q92 2 58 8q-20 4-28 22 16-6 24 0-8 4-10 14 24-12 52-6z" fill="#d9483b"/>
+    <path d="M96 30Q92 2 58 8q-20 4-28 22 16-6 24 0-8 4-10 14 24-12 52-6z" fill="${plume}"/>
     <path d="M56 106V68a42 42 0 0 1 84 0v38q-42 14-84 0z" fill="#aab5c6"/>
     <path d="M66 46q8-12 22-15" stroke="#e6ebf2" stroke-width="7" stroke-linecap="round" fill="none"/>
     <rect x="76" y="58" width="60" height="42" rx="17" fill="#f2c39b"/>
@@ -69,7 +69,13 @@
       </g>
       <path d="M126 114l22-13" stroke="#8d99ae" stroke-width="17" stroke-linecap="round"/>
       <circle cx="150" cy="100" r="10" fill="#76839a"/>
-    </g>`);
+    </g></g>`);
 
-  window.Art = { monsters, hero };
+  const knights = {
+    solo: knight({ tabard: '#2f6fb5', plume: '#d9483b' }),
+    blue: knight({ tabard: '#2767b5', plume: '#3f8fe0' }),
+    green: knight({ tabard: '#2e8b57', plume: '#4cb87a' }),
+  };
+
+  window.Art = { monsters, knights };
 })();

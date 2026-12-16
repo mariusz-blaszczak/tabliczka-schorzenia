@@ -1,9 +1,9 @@
 // Turns gamepad and keyboard input into named actions:
-// a, b, x, y, start, up, down, left, right.
+// a, b, x, y, lb, rb, start, up, down, left, right.
 (function () {
   'use strict';
 
-  const BUTTONS = { 0: 'a', 1: 'b', 2: 'x', 3: 'y', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
+  const BUTTONS = { 0: 'a', 1: 'b', 2: 'x', 3: 'y', 4: 'lb', 5: 'rb', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
   const STICK_ON = 0.6;
   const STICK_OFF = 0.4;
 
@@ -32,7 +32,7 @@
         if (!pads.some((p) => p.index === index)) {
           known.delete(index);
           if (lastPad === index) lastPad = null;
-          onDisconnect(known.size);
+          onDisconnect(index, known.size);
         }
       }
       for (const pad of pads) {
@@ -43,7 +43,7 @@
         if (!before) { lastPad = pad.index; onConnect(pad); continue; }
         if (!document.hasFocus()) continue;
         for (const action of pressed) {
-          if (!before.has(action)) { lastPad = pad.index; onAction(action, 'pad'); }
+          if (!before.has(action)) { lastPad = pad.index; onAction(action, 'pad', pad.index); }
         }
       }
       requestAnimationFrame(poll);
@@ -52,19 +52,21 @@
 
     const KEYS = {
       ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
-      Escape: 'start', a: 'a', b: 'b', x: 'x', y: 'y',
+      Escape: 'start', r: 'lb', a: 'a', b: 'b', x: 'x', y: 'y',
     };
     document.addEventListener('keydown', (event) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       const action = KEYS[event.key] || KEYS[event.key.toLowerCase()];
       if (!action) return;
       event.preventDefault();
-      if (!event.repeat) onAction(action, 'key');
+      if (!event.repeat) onAction(action, 'key', null);
     });
 
     return {
-      rumble() {
-        const pad = lastPad !== null && navigator.getGamepads()[lastPad];
+      // Without an index, shakes the gamepad used most recently.
+      rumble(index = null) {
+        const target = index === null ? lastPad : index;
+        const pad = target !== null && navigator.getGamepads()[target];
         const motor = pad && pad.vibrationActuator;
         if (!motor || !motor.playEffect) return;
         motor.playEffect('dual-rumble', { duration: 200, strongMagnitude: 0.6, weakMagnitude: 0.4 }).catch(() => {});

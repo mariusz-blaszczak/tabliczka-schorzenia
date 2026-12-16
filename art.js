@@ -3,10 +3,13 @@
 (function () {
   'use strict';
   const INK = '#1f2a44';
-  const eye = (x, y, r) =>
-    `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff"/><circle cx="${x - r * 0.25}" cy="${y + r * 0.1}" r="${r * 0.5}" fill="${INK}"/><circle cx="${x - r * 0.45}" cy="${y - r * 0.15}" r="${r * 0.16}" fill="#fff"/>`;
-  const svg = (body) => `<svg viewBox="0 0 200 200" aria-hidden="true">
-    <ellipse class="shadow" cx="100" cy="188" rx="66" ry="9" fill="${INK}" opacity=".16"/>${body}</svg>`;
+  // Characters blink by squashing each `.eye` around its own centre.
+  const blinking = (x, y, body) => `<g class="eye" style="transform-origin: ${x}px ${y}px">${body}</g>`;
+  const eye = (x, y, r) => blinking(x, y,
+    `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff"/><circle cx="${x - r * 0.25}" cy="${y + r * 0.1}" r="${r * 0.5}" fill="${INK}"/><circle cx="${x - r * 0.45}" cy="${y - r * 0.15}" r="${r * 0.16}" fill="#fff"/>`);
+  // `.breath` is a layer of its own, so breathing never competes with the attack animations.
+  const svg = (body, pose = '') => `<svg viewBox="0 0 200 200" aria-hidden="true">
+    <ellipse class="shadow" cx="100" cy="188" rx="66" ry="9" fill="${INK}" opacity=".16"/><g class="${pose}"><g class="breath">${body}</g></g></svg>`;
 
   const monsters = [
     { name: 'Glutek', head: 62, voice: 'glutek', art: svg(`
@@ -45,7 +48,7 @@
   ];
 
   // The sword arm is a separate group so game.js can swing it around the shoulder.
-  const knight = ({ tabard, plume }) => svg(`<g class="pose">
+  const knight = ({ tabard, plume }) => svg(`
     <path d="M66 108q-34 30-32 74h60z" fill="${plume}"/>
     <rect x="70" y="156" width="24" height="31" rx="8" fill="#76839a"/><rect x="104" y="156" width="24" height="31" rx="8" fill="#76839a"/>
     <rect x="62" y="102" width="74" height="66" rx="22" fill="#aab5c6"/>
@@ -56,7 +59,7 @@
     <path d="M66 46q8-12 22-15" stroke="#e6ebf2" stroke-width="7" stroke-linecap="round" fill="none"/>
     <rect x="76" y="58" width="60" height="42" rx="17" fill="#f2c39b"/>
     <path d="M72 62q32-18 68 0" stroke="#76839a" stroke-width="9" stroke-linecap="round" fill="none"/>
-    <circle cx="97" cy="77" r="5" fill="${INK}"/><circle cx="121" cy="77" r="5" fill="${INK}"/>
+    ${blinking(97, 77, `<circle cx="97" cy="77" r="5" fill="${INK}"/>`)}${blinking(121, 77, `<circle cx="121" cy="77" r="5" fill="${INK}"/>`)}
     <path d="M100 88q9 7 18 0" stroke="${INK}" stroke-width="4" stroke-linecap="round" fill="none"/>
     <path d="M36 118q18 0 26-8 8 8 26 8 0 38-26 50-26-12-26-50z" fill="#f5c242" stroke="${INK}" stroke-width="4"/>
     <path d="M62 120v38M46 132h32" stroke="#d9483b" stroke-width="7"/>
@@ -69,7 +72,7 @@
       </g>
       <path d="M126 114l22-13" stroke="#8d99ae" stroke-width="17" stroke-linecap="round"/>
       <circle cx="150" cy="100" r="10" fill="#76839a"/>
-    </g></g>`);
+    </g>`, 'pose');
 
   const knights = {
     solo: knight({ tabard: '#2f6fb5', plume: '#d9483b' }),

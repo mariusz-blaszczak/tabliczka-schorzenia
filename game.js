@@ -100,6 +100,7 @@
     pauseWhenReady = false;
     missing = null;
     quiet();
+    stopIdle();
     closeDialog();
     showScreen('menu');
     $('menu-status').textContent = defaultStatus();
@@ -255,6 +256,7 @@
     const monster = Art.monsters[battle.monster];
     $('monster').innerHTML = monster.art;
     $('monster-name').textContent = monster.name;
+    startIdle();
     renderHealth();
     askQuestion();
   }
@@ -406,6 +408,30 @@
     });
   }
 
+  // ---------- Idle motion: breathing (in style.css) and blinking ----------
+  let blinkTimers = [];
+  function startIdle() {
+    stopIdle();
+    $('battle').classList.toggle('lively', !isCalm());
+    if (isCalm()) return;
+    const figures = [$('monster'), ...battle.players.map((_, i) => hero(i))];
+    figures.forEach((figure, i) => {
+      const blinkLater = () => {
+        blinkTimers[i] = setTimeout(() => { blink(figure); blinkLater(); }, 1500 + Math.random() * 4000);
+      };
+      blinkLater();
+    });
+  }
+  function stopIdle() {
+    blinkTimers.forEach(clearTimeout);
+    blinkTimers = [];
+  }
+  function blink(figure) {
+    for (const eye of figure.querySelectorAll('.eye')) {
+      eye.animate(['none', 'scaleY(.08)', 'scaleY(.08)', 'none'].map((transform) => ({ transform })), 200);
+    }
+  }
+
   // ---------- Animation ----------
   function showDamage(target) {
     const label = document.createElement('span');
@@ -521,6 +547,7 @@
 
   // ---------- Dialog ----------
   function openDialog({ art = '', title, text = '', html = '', buttons }) {
+    stopIdle();
     $('dialog-art').innerHTML = art;
     $('dialog-title').textContent = title;
     $('dialog-text').textContent = text;
@@ -570,6 +597,7 @@
   }
   function resume() {
     closeDialog();
+    startIdle();
     missing = null;
     if (phase === 'feedback') focus($('continue'));
     sayQuestion();

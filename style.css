@@ -95,6 +95,13 @@ button[aria-pressed="true"] { background: var(--x); color: #fff; }
 /* Lies on the ground, above the answers. */
 .duo .fallen .pose { transform-origin: 100px 100px; transform: translateY(42px) rotate(-82deg) scale(.6); opacity: .85; }
 .duo .fallen .shadow { visibility: hidden; }
+/* Breathing, with a different rhythm for each character. An open dialog makes the battle inert. */
+.breath { transform-origin: 100px 186px; }
+.lively .breath { animation: breathe 3.4s ease-in-out infinite; }
+.lively #hero-1 .breath { animation-duration: 3.8s; animation-delay: -1.3s; }
+.lively #monster .breath { animation-duration: 4.3s; animation-delay: -2.1s; }
+.lively[inert] .breath { animation-play-state: paused; }
+@keyframes breathe { 50% { transform: scale(.992, 1.022); } }
 .sword-arm { transform-origin: 126px 114px; }
 #monster svg { transform-origin: 50% 94%; }
 .damage { position: absolute; left: 50%; top: 12%; font-size: 3.2em; font-weight: 900; color: var(--ink); -webkit-text-stroke: .22em var(--paper); paint-order: stroke fill; pointer-events: none; }

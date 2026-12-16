@@ -32,8 +32,8 @@ button {
 button:focus { outline: 5px solid var(--focus); outline-offset: 2px; box-shadow: 0 0 0 10px var(--ink); }
 .primary { background: var(--ink); color: var(--paper); font-size: 1.4em; font-weight: 800; padding: .5em 1.6em; }
 
-[data-team="blue"] { --player: #2767b5; }
-[data-team="green"] { --player: #227347; }
+[data-team="robert"] { --player: #2767b5; }
+[data-team="edzio"] { --player: #227347; }
 
 /* Menu */
 .menu {

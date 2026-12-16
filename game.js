@@ -40,6 +40,7 @@
       level.gain.value = 0.01;
       hum.connect(level).connect(audio.destination);
       hum.start();
+      loadSamples();
     }
     if (audio.state !== 'running') audio.resume().catch(() => {});
   }
@@ -52,7 +53,6 @@
     audio.resume().then(() => { if (performance.now() - asked < 400) makeSound(); }, () => {});
   }
   const play = (notes, type) => withAudio(() => playNotes(notes, type));
-  const cry = (voice) => withAudio(() => playCry(voice));
 
   function playNotes(notes, type = 'triangle') {
     notes.forEach(([frequency, at, length]) => {
@@ -68,53 +68,39 @@
       osc.stop(t + length);
     });
   }
-  // A cartoon voice: a buzzing tone shaped by two filters that glide like a mouth closing ("aaa-uuu").
-  function playCry({ pitch, rise = 1.35, fall = 0.6, length, wobble = 0, volume = 0.5 }) {
-    const t = audio.currentTime;
-    const end = t + length;
-    const voice = audio.createOscillator();
-    voice.type = 'sawtooth';
-    voice.frequency.setValueAtTime(pitch, t);
-    voice.frequency.exponentialRampToValueAtTime(pitch * rise, t + length * 0.2);
-    voice.frequency.exponentialRampToValueAtTime(pitch * fall, end);
-    if (wobble) {
-      const lfo = audio.createOscillator();
-      const depth = audio.createGain();
-      lfo.frequency.value = 11;
-      depth.gain.value = pitch * wobble;
-      lfo.connect(depth).connect(voice.frequency);
-      lfo.start(t);
-      lfo.stop(end);
+  // Recordings, decoded once audio is available: group name -> list of buffers.
+  const buffers = {};
+  const lastPlayed = {};
+  function loadSamples() {
+    for (const [group, clips] of Object.entries(Samples)) {
+      buffers[group] = [];
+      for (const clip of clips) {
+        const bytes = Uint8Array.from(atob(clip), (c) => c.charCodeAt(0));
+        audio.decodeAudioData(bytes.buffer).then((buffer) => buffers[group].push(buffer), () => {});
+      }
     }
-    const out = audio.createGain();
-    out.gain.setValueAtTime(0.001, t);
-    out.gain.exponentialRampToValueAtTime(volume, t + 0.03);
-    out.gain.setValueAtTime(volume, t + length * 0.5);
-    out.gain.exponentialRampToValueAtTime(0.001, end);
-    for (const [open, closed] of [[850, 350], [1300, 750]]) {
-      const mouth = audio.createBiquadFilter();
-      mouth.type = 'bandpass';
-      mouth.Q.value = 4;
-      mouth.frequency.setValueAtTime(open, t);
-      mouth.frequency.exponentialRampToValueAtTime(closed, end);
-      voice.connect(mouth).connect(out);
-    }
-    out.connect(audio.destination);
-    voice.start(t);
-    voice.stop(end);
   }
-  const monsterVoice = () => Art.monsters[battle.monster].voice;
-  const cries = {
-    monsterHurt: () => cry({ pitch: monsterVoice(), length: 0.45, wobble: 0.06 }),
-    monsterBeaten: () => cry({ pitch: monsterVoice() * 1.2, fall: 0.35, length: 1, wobble: 0.14 }),
-    playerHurt: () => cry({ pitch: 390, rise: 1.25, fall: 0.75, length: 0.32 }),
-    playerBeaten: () => cry({ pitch: 400, fall: 0.45, length: 0.9, wobble: 0.05 }),
-  };
+  // Plays a random recording from the group, avoiding the same one twice in a row.
+  const sample = (group, volume, delay = 0) => withAudio(() => {
+    const all = buffers[group];
+    const choices = all.length > 1 ? all.filter((b) => b !== lastPlayed[group]) : all;
+    if (!choices.length) return;
+    const source = audio.createBufferSource();
+    const gain = audio.createGain();
+    source.buffer = lastPlayed[group] = choices[Math.floor(Math.random() * choices.length)];
+    gain.gain.value = volume;
+    source.connect(gain).connect(audio.destination);
+    source.start(audio.currentTime + delay);
+  });
 
   const sounds = {
-    hit: () => play([[523, 0, 0.12], [784, 0.09, 0.2]]),
-    double: () => play([[523, 0, 0.1], [659, 0.08, 0.1], [1047, 0.16, 0.3]]),
-    hurt: () => play([[220, 0, 0.18], [165, 0.13, 0.28]]),
+    // The cry starts just after the blow, so both can be heard.
+    blow: (beaten) => {
+      sample('sword', 0.35);
+      sample(beaten ? 'monsterBeaten' : Art.monsters[battle.monster].voice, 0.55, 0.08);
+    },
+    knightHurt: (beaten) => sample(beaten ? 'knightBeaten' : 'knightHurt', 0.7),
+    test: () => play([[523, 0, 0.12], [784, 0.09, 0.2]]),
     win: () => play([[523, 0, 0.16], [659, 0.14, 0.16], [784, 0.28, 0.16], [1047, 0.42, 0.45]]),
     lose: () => play([[392, 0, 0.22], [330, 0.2, 0.22], [262, 0.4, 0.45]]),
   };
@@ -123,7 +109,7 @@
     saved.sound = !saved.sound;
     save();
     $('menu-sound').textContent = soundLabel();
-    if (saved.sound) sounds.hit();
+    if (saved.sound) sounds.test();
     else if (audio) audio.suspend().catch(() => {});
   }
 
@@ -237,15 +223,13 @@
 
     if (correct) {
       const length = swordAttack(battle.damage, () => {
-        (battle.damage > 1 ? sounds.double : sounds.hit)();
-        (battle.monsterHp === 0 ? cries.monsterBeaten : cries.monsterHurt)();
+        sounds.blow(battle.monsterHp === 0);
         renderHealth();
       });
       setTimeout(battle.monsterHp === 0 ? monsterDefeated : askQuestion, length);
     } else {
       monsterAttack(() => {
-        sounds.hurt();
-        (battle.playerHp === 0 ? cries.playerBeaten : cries.playerHurt)();
+        sounds.knightHurt(battle.playerHp === 0);
         input.rumble();
         renderHealth();
       });
@@ -389,7 +373,7 @@
       flyStar([x, y], [x + sx * reach, y + sy * reach], { duration: 450, color: '#f5c242', size: 4, fade: true });
     }
     const figure = target.querySelector('svg');
-    if (!last) { sounds.hit(); cries.monsterHurt(); }
+    if (!last) sounds.blow(false);
     else {
       onImpact();
       showDamage(target);

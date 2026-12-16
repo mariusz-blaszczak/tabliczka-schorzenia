@@ -1,5 +1,5 @@
 // Inline SVG characters. `head` is the height (in viewBox units) where the sword lands,
-// `voice` the pitch of the monster's cries in Hz.
+// `voice` the group in sounds.js with the monster's cries.
 (function () {
   'use strict';
   const INK = '#1f2a44';
@@ -9,32 +9,32 @@
     <ellipse class="shadow" cx="100" cy="188" rx="66" ry="9" fill="${INK}" opacity=".16"/>${body}</svg>`;
 
   const monsters = [
-    { name: 'Glutek', head: 62, voice: 250, art: svg(`
+    { name: 'Glutek', head: 62, voice: 'glutek', art: svg(`
       <path d="M28 184C20 120 44 62 100 62s82 58 72 122c-14 8-24-10-38-2s-22 8-34 0-22-8-34 0-26 10-38 2z" fill="#4fb477"/>
       <path d="M58 112c4-20 16-32 32-36" stroke="#a5e0b8" stroke-width="8" stroke-linecap="round" fill="none"/>
       ${eye(82, 116, 17)}${eye(124, 116, 17)}
       <path d="M78 148q24 20 48 0" stroke="${INK}" stroke-width="6" stroke-linecap="round" fill="none"/>`) },
-    { name: 'Rogaś', head: 52, voice: 180, art: svg(`
+    { name: 'Rogaś', head: 52, voice: 'rogas', art: svg(`
       <path d="M56 76C34 66 26 44 34 22c8 18 22 28 42 32zM144 76c22-10 30-32 22-54-8 18-22 28-42 32z" fill="#fff0cf"/>
       <rect x="62" y="158" width="26" height="28" rx="10" fill="#b93f63"/><rect x="112" y="158" width="26" height="28" rx="10" fill="#b93f63"/>
       <circle cx="100" cy="112" r="62" fill="#e8668a"/>
       <path d="M70 84l26 10M130 84l-26 10" stroke="${INK}" stroke-width="6" stroke-linecap="round"/>
       ${eye(80, 108, 14)}${eye(120, 108, 14)}
       <path d="M72 138h56q-6 22-28 22t-28-22z" fill="${INK}"/><path d="M80 138h12l-6 11zM108 138h12l-6 11z" fill="#fff"/>`) },
-    { name: 'Trójoczek', head: 44, voice: 330, art: svg(`
+    { name: 'Trójoczek', head: 44, voice: 'trojoczek', art: svg(`
       <path d="M72 54L60 22M100 46V12M128 54l12-32" stroke="#c9631c" stroke-width="7" stroke-linecap="round"/>
       <path d="M50 108q-30 6-34 36M150 108q30 6 34 36" stroke="#f08a3c" stroke-width="15" stroke-linecap="round" fill="none"/>
       <path d="M48 186V96a52 52 0 0 1 104 0v90l-17-12-17 12-18-12-18 12-17-12z" fill="#f08a3c"/>
       ${eye(60, 22, 13)}${eye(100, 14, 13)}${eye(140, 22, 13)}
       <circle cx="72" cy="120" r="8" fill="#ffb47a"/><circle cx="128" cy="120" r="8" fill="#ffb47a"/>
       <ellipse cx="100" cy="118" rx="14" ry="18" fill="${INK}"/><ellipse cx="100" cy="127" rx="8" ry="7" fill="#e8668a"/>`) },
-    { name: 'Kłapacz', head: 58, voice: 115, art: svg(`
+    { name: 'Kłapacz', head: 58, voice: 'klapacz', art: svg(`
       <path d="M40 72l10-34 20 24 18-34 18 32 22-30 12 34 24-18-2 36z" fill="#1f6f9c"/>
       <rect x="24" y="62" width="152" height="122" rx="44" fill="#3d9fd1"/>
       ${eye(70, 86, 14)}${eye(130, 86, 14)}
       <rect x="38" y="112" width="124" height="54" rx="22" fill="${INK}"/>
       <path d="M46 113h18l-9 17zM68 113h18l-9 17zM91 113h18l-9 17zM114 113h18l-9 17zM136 113h18l-9 17zM57 165h18l-9-16zM80 165h18l-9-16zM102 165h18l-9-16zM125 165h18l-9-16z" fill="#fff"/>`) },
-    { name: 'Król Razy', head: 44, voice: 90, art: svg(`
+    { name: 'Król Razy', head: 44, voice: 'krol', art: svg(`
       <path d="M30 186q-16-70 24-104l92 0q40 34 24 104z" fill="#b5304b"/>
       <path d="M46 186C38 110 58 62 100 62s62 48 54 124z" fill="#7b5cc4"/>
       <path d="M58 64l-8-46 26 20 24-30 24 30 26-20-8 46z" fill="#f5c242"/><circle cx="100" cy="46" r="7" fill="#e8668a"/>

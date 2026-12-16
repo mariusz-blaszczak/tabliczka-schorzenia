@@ -412,8 +412,9 @@
   let blinkTimers = [];
   function startIdle() {
     stopIdle();
-    $('battle').classList.toggle('lively', !isCalm());
-    if (isCalm()) return;
+    const calm = isCalm();
+    $('battle').classList.toggle('lively', !calm);
+    if (calm) return;
     const figures = [$('monster'), ...battle.players.map((_, i) => hero(i))];
     figures.forEach((figure, i) => {
       const blinkLater = () => {
@@ -426,6 +427,10 @@
     blinkTimers.forEach(clearTimeout);
     blinkTimers = [];
   }
+  // The system setting may change during a battle; behind a dialog, resuming picks it up.
+  systemCalm.addEventListener('change', () => {
+    if (['question', 'hit', 'feedback'].includes(phase) && !dialogOpen()) startIdle();
+  });
   function blink(figure) {
     for (const eye of figure.querySelectorAll('.eye')) {
       eye.animate(['none', 'scaleY(.08)', 'scaleY(.08)', 'none'].map((transform) => ({ transform })), 200);

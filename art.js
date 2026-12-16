@@ -7,6 +7,7 @@
   const blinking = (x, y, body) => `<g class="eye" style="transform-origin: ${x}px ${y}px">${body}</g>`;
   const eye = (x, y, r) => blinking(x, y,
     `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff"/><circle cx="${x - r * 0.25}" cy="${y + r * 0.1}" r="${r * 0.5}" fill="${INK}"/><circle cx="${x - r * 0.45}" cy="${y - r * 0.15}" r="${r * 0.16}" fill="#fff"/>`);
+  const dotEye = (x, y) => blinking(x, y, `<circle cx="${x}" cy="${y}" r="5" fill="${INK}"/>`);
   // `.breath` is a layer of its own, so breathing never competes with the attack animations.
   const svg = (body, pose = '') => `<svg viewBox="0 0 200 200" aria-hidden="true">
     <ellipse class="shadow" cx="100" cy="188" rx="66" ry="9" fill="${INK}" opacity=".16"/><g class="${pose}"><g class="breath">${body}</g></g></svg>`;
@@ -59,7 +60,7 @@
     <path d="M66 46q8-12 22-15" stroke="#e6ebf2" stroke-width="7" stroke-linecap="round" fill="none"/>
     <rect x="76" y="58" width="60" height="42" rx="17" fill="#f2c39b"/>
     <path d="M72 62q32-18 68 0" stroke="#76839a" stroke-width="9" stroke-linecap="round" fill="none"/>
-    ${blinking(97, 77, `<circle cx="97" cy="77" r="5" fill="${INK}"/>`)}${blinking(121, 77, `<circle cx="121" cy="77" r="5" fill="${INK}"/>`)}
+    ${dotEye(97, 77)}${dotEye(121, 77)}
     <path d="M100 88q9 7 18 0" stroke="${INK}" stroke-width="4" stroke-linecap="round" fill="none"/>
     <path d="M36 118q18 0 26-8 8 8 26 8 0 38-26 50-26-12-26-50z" fill="#f5c242" stroke="${INK}" stroke-width="4"/>
     <path d="M62 120v38M46 132h32" stroke="#d9483b" stroke-width="7"/>

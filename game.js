@@ -10,6 +10,7 @@
   const QUESTION_GUARD = 250; // ignores a press left over from the previous answer
   const SCREEN_GUARD = 600; // gives time to notice a new panel before it can be dismissed
   const REPEAT_SPEECH = 6000;
+  const CELEBRATION_TIME = 1400;
   const systemCalm = matchMedia('(prefers-reduced-motion: reduce)');
 
   const TEAM = [
@@ -328,6 +329,7 @@
     if (phase !== 'question' || dialogOpen() || !ready()) return;
     phase = 'hit';
     quiet();
+    settleGestures();
     const active = battle.turn;
     const correct = question.answers[SLOTS.indexOf(slot)] === question.correct;
     pickers[active].record(question.key, correct);
@@ -341,7 +343,7 @@
         if (battle.revived !== null) audio.chime();
         renderHealth();
       });
-      setTimeout(battle.monsterHp === 0 ? monsterDefeated : nextTurn, length);
+      setTimeout(battle.monsterHp === 0 ? celebrate : nextTurn, length);
     } else {
       const beaten = battle.players[active].hp === 0;
       monsterAttack(hero(active), () => {
@@ -387,8 +389,14 @@
     });
   }
 
-  function monsterDefeated() {
+  function celebrate() {
     audio.win();
+    if (isCalm()) { monsterDefeated(); return; }
+    standing().forEach((figure) => gesture(figure, Art.celebration));
+    setTimeout(monsterDefeated, CELEBRATION_TIME);
+  }
+
+  function monsterDefeated() {
     const name = Art.monsters[battle.monster].name;
     if (battle.monster === Logic.MONSTER_HP.length - 1) {
       openDialog({
@@ -408,8 +416,8 @@
     });
   }
 
-  // ---------- Idle motion: breathing (in style.css) and blinking ----------
-  let blinkTimers = [];
+  // ---------- Idle motion: breathing (in style.css), blinking and gestures ----------
+  let idleTimers = [];
   function startIdle() {
     stopIdle();
     const calm = isCalm();
@@ -418,14 +426,20 @@
     const figures = [$('monster'), ...battle.players.map((_, i) => hero(i))];
     figures.forEach((figure, i) => {
       const blinkLater = () => {
-        blinkTimers[i] = setTimeout(() => { blink(figure); blinkLater(); }, 1500 + Math.random() * 4000);
+        idleTimers[i] = setTimeout(() => { blink(figure); blinkLater(); }, 1500 + Math.random() * 4000);
       };
       blinkLater();
     });
+    // One timer for everybody, so there is never more than one gesture at a time.
+    const gestureLater = () => {
+      idleTimers[figures.length] = setTimeout(() => { if (phase === 'question') randomGesture(); gestureLater(); }, 6000 + Math.random() * 8000);
+    };
+    gestureLater();
   }
   function stopIdle() {
-    blinkTimers.forEach(clearTimeout);
-    blinkTimers = [];
+    idleTimers.forEach(clearTimeout);
+    idleTimers = [];
+    settleGestures();
   }
   // The system setting may change during a battle; behind a dialog, resuming picks it up.
   systemCalm.addEventListener('change', () => {
@@ -434,6 +448,28 @@
   function blink(figure) {
     for (const eye of figure.querySelectorAll('.eye')) {
       eye.animate(['none', 'scaleY(.08)', 'scaleY(.08)', 'none'].map((transform) => ({ transform })), 200);
+    }
+  }
+
+  const standing = () => battle.players.flatMap((player, i) => (player.hp > 0 ? [hero(i)] : []));
+  function randomGesture() {
+    const figures = [$('monster'), ...standing()];
+    const figure = figures[Math.floor(Math.random() * figures.length)];
+    gesture(figure, figure === $('monster') ? Art.monsters[battle.monster].gesture : Art.flourish);
+  }
+  function gesture(figure, parts) {
+    for (const [name, frames] of Object.entries(parts)) {
+      animateAt(figure.querySelector(`.${name}`), frames.map(([time, transform]) => [time, { transform, easing: 'ease-in-out' }])).id = 'gesture';
+    }
+  }
+  // Parts caught in the middle of a gesture return quickly to their places.
+  function settleGestures() {
+    for (const animation of $('battle').getAnimations({ subtree: true })) {
+      if (animation.id !== 'gesture') continue;
+      const part = animation.effect.target;
+      const { transform } = getComputedStyle(part);
+      animation.cancel();
+      if (!isCalm()) part.animate([{ transform }, { transform: 'none' }], { duration: 150, easing: 'ease-out' });
     }
   }
 

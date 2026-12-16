@@ -103,6 +103,7 @@ button[aria-pressed="true"] { background: var(--x); color: #fff; }
 .lively[inert] .breath { animation-play-state: paused; }
 @keyframes breathe { 50% { transform: scale(.992, 1.022); } }
 .sword-arm { transform-origin: 126px 114px; }
+.shadow { transform-origin: 100px 188px; }
 #monster svg { transform-origin: 50% 94%; }
 .damage { position: absolute; left: 50%; top: 12%; font-size: 3.2em; font-weight: 900; color: var(--ink); -webkit-text-stroke: .22em var(--paper); paint-order: stroke fill; pointer-events: none; }
 .star { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 5; }

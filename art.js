@@ -11,7 +11,7 @@
   const eye = (x, y, r) => blinking(x, y,
     `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff"/><circle cx="${x - r * 0.25}" cy="${y + r * 0.1}" r="${r * 0.5}" fill="${INK}"/><circle cx="${x - r * 0.45}" cy="${y - r * 0.15}" r="${r * 0.16}" fill="#fff"/>`);
   const dotEye = (x, y) => blinking(x, y, `<circle cx="${x}" cy="${y}" r="5" fill="${INK}"/>`);
-  // `.breath` and `.body` are layers of their own, so breathing and gestures never compete with the attack animations.
+  // `.breath` and `.body` are layers of their own, so breathing and idle gestures never compete with the attack animations.
   const svg = (body, pose = '') => `<svg viewBox="0 0 200 200" aria-hidden="true">
     <ellipse class="shadow" cx="100" cy="188" rx="66" ry="9" fill="${INK}" opacity=".16"/><g class="${pose}"><g class="breath">${part('body', 100, 186, body)}</g></g></svg>`;
 
@@ -111,7 +111,7 @@
   const flourish = {
     sword: [[0, 'rotate(0deg)'], [220, 'rotate(-22deg)'], [820, 'rotate(375deg)'], [1020, 'rotate(360deg)']],
   };
-  // Two jumps with the sword raised.
+  // Two jumps with the sword raised. Moves the same parts as an attack, so it has to wait until the attack ends.
   const celebration = {
     body: [[0, 'translateY(0) scale(1, 1)'], [120, 'translateY(0) scale(1.05, .92)'], [340, 'translateY(-22px) scale(.98, 1.03)'], [560, 'translateY(0) scale(1.05, .92)'],
       [780, 'translateY(-22px) scale(.98, 1.03)'], [1000, 'translateY(0) scale(1.04, .95)'], [1150, 'translateY(0) scale(1, 1)']],

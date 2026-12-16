@@ -417,7 +417,8 @@
   }
 
   // ---------- Idle motion: breathing (in style.css), blinking and gestures ----------
-  let idleTimers = [];
+  let blinkTimers = [];
+  let gestureTimer = 0;
   function startIdle() {
     stopIdle();
     const calm = isCalm();
@@ -426,24 +427,25 @@
     const figures = [$('monster'), ...battle.players.map((_, i) => hero(i))];
     figures.forEach((figure, i) => {
       const blinkLater = () => {
-        idleTimers[i] = setTimeout(() => { blink(figure); blinkLater(); }, 1500 + Math.random() * 4000);
+        blinkTimers[i] = setTimeout(() => { blink(figure); blinkLater(); }, 1500 + Math.random() * 4000);
       };
       blinkLater();
     });
     // One timer for everybody, so there is never more than one gesture at a time.
     const gestureLater = () => {
-      idleTimers[figures.length] = setTimeout(() => { if (phase === 'question') randomGesture(); gestureLater(); }, 6000 + Math.random() * 8000);
+      gestureTimer = setTimeout(() => { if (phase === 'question') randomGesture(); gestureLater(); }, 6000 + Math.random() * 8000);
     };
     gestureLater();
   }
   function stopIdle() {
-    idleTimers.forEach(clearTimeout);
-    idleTimers = [];
+    blinkTimers.forEach(clearTimeout);
+    blinkTimers = [];
+    clearTimeout(gestureTimer);
     settleGestures();
   }
   // The system setting may change during a battle; behind a dialog, resuming picks it up.
   systemCalm.addEventListener('change', () => {
-    if (['question', 'hit', 'feedback'].includes(phase) && !dialogOpen()) startIdle();
+    if (saved.motion === null && ['question', 'hit', 'feedback'].includes(phase) && !dialogOpen()) startIdle();
   });
   function blink(figure) {
     for (const eye of figure.querySelectorAll('.eye')) {

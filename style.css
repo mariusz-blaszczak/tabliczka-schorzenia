@@ -1,0 +1,109 @@
+:root {
+  --ink: #1f2a44;
+  --paper: #fffaf0;
+  --sky: #c4e6ee;
+  --hill: #8cc99b;
+  --ground: #5fae7b;
+  --a: #2e8b57;
+  --b: #c93a3a;
+  --x: #2767b5;
+  --y: #f5c242;
+  --focus: #f5c242;
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  color: var(--ink);
+  background:
+    radial-gradient(60% 34% at 18% 60%, var(--hill) 99%, transparent) no-repeat,
+    radial-gradient(70% 30% at 82% 62%, #a3d6ab 99%, transparent) no-repeat,
+    linear-gradient(var(--sky) 55%, var(--ground) 55%);
+  font: 600 clamp(1rem, 2.2vmin, 1.5rem)/1.35 ui-rounded, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  -webkit-user-select: none; user-select: none;
+  touch-action: manipulation;
+}
+button {
+  font: inherit; color: inherit; cursor: pointer;
+  background: var(--paper); border: 3px solid var(--ink); border-radius: 1em;
+  padding: .5em 1.1em; min-height: 48px;
+}
+button:focus { outline: 5px solid var(--focus); outline-offset: 2px; box-shadow: 0 0 0 10px var(--ink); }
+.primary { background: var(--ink); color: var(--paper); font-size: 1.4em; font-weight: 800; padding: .5em 1.6em; }
+
+/* Menu */
+.menu {
+  min-height: 100%; padding: 1.2rem; text-align: center;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.2vmin;
+}
+.menu-monsters { display: flex; justify-content: center; }
+.menu-monsters svg { width: min(17vw, 20vh); margin: 0 -.4vmin; display: block; }
+h1 { font-size: clamp(2.2rem, 8.5vmin, 5.5rem); line-height: 1.05; font-weight: 900; letter-spacing: -.02em; text-wrap: balance; }
+.lead { font-size: 1.25em; }
+.tables { display: flex; flex-wrap: wrap; justify-content: center; gap: .8em; max-width: 46em; }
+.tables button { width: 3em; height: 3em; padding: 0; font-size: 1.25em; font-weight: 800; }
+.tables button[aria-pressed="true"] { background: var(--x); color: #fff; }
+.menu-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 1em; }
+.status { min-height: 1.4em; background: var(--paper); border-radius: 1em; padding: .25em 1em; }
+
+/* Battle */
+.battle { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; padding: 2vmin; gap: 1.5vmin; }
+.arena { flex: 1; min-height: 0; display: flex; justify-content: space-between; align-items: stretch; width: min(100%, 1300px); margin: 0 auto; }
+.fighter { width: 40%; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 1vmin; }
+.plate { background: var(--paper); border-radius: 1em; padding: .4em 1em .55em; text-align: center; }
+.plate strong { font-size: 1.15em; }
+.hearts { display: flex; gap: .2em; }
+.hearts svg { width: 1.5em; height: 1.5em; fill: #d43d4f; }
+.hearts .lost { fill: #d5d3cd; }
+.cells { display: flex; gap: 3px; height: 1.5em; align-items: center; }
+.cells i { width: clamp(12px, 2.6vmin, 30px); height: .9em; border-radius: 4px; background: var(--b); }
+.cells .lost { background: #d5d3cd; }
+.figure { flex: 1; min-height: 0; width: 100%; position: relative; }
+.figure svg { width: 100%; height: 100%; display: block; }
+.streak { align-self: center; text-align: center; font-weight: 800; font-size: 1.15em; width: 20%; }
+.damage { position: absolute; left: 50%; top: 12%; font-size: 3.2em; font-weight: 900; color: var(--ink); -webkit-text-stroke: .22em var(--paper); paint-order: stroke fill; pointer-events: none; }
+.star { position: fixed; width: 7vmin; height: 7vmin; pointer-events: none; z-index: 5; }
+
+.answers {
+  width: min(100%, 900px); margin: 0 auto; display: grid; gap: 1.2vmin;
+  grid-template: ". y ." 1fr "x q b" 1fr ". a ." 1fr / 1fr 1.15fr 1fr;
+}
+.question { grid-area: q; align-self: center; text-align: center; font-weight: 900; font-size: clamp(2.1rem, 9.5vmin, 6rem); line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.answer {
+  display: flex; align-items: center; justify-content: center; gap: .35em; padding: .12em .4em;
+  font-size: clamp(1.7rem, 6.6vmin, 4.2rem); line-height: 1.15; font-weight: 800; border-width: 4px; border-radius: .5em;
+  font-variant-numeric: tabular-nums;
+}
+.answer i { font-style: normal; font-size: .5em; width: 1.7em; height: 1.7em; line-height: 1.7em; border-radius: 50%; color: #fff; flex: none; }
+.answer[data-slot="a"] { grid-area: a; } .answer[data-slot="a"] i { background: var(--a); }
+.answer[data-slot="b"] { grid-area: b; } .answer[data-slot="b"] i { background: var(--b); }
+.answer[data-slot="x"] { grid-area: x; } .answer[data-slot="x"] i { background: var(--x); }
+.answer[data-slot="y"] { grid-area: y; } .answer[data-slot="y"] i { background: var(--y); color: var(--ink); }
+.answer.good { background: var(--a); color: #fff; }
+.answer.bad { background: var(--b); color: #fff; }
+.answer.good i, .answer.bad i { box-shadow: 0 0 0 3px #fff; }
+
+.feedback { width: min(100%, 900px); margin: 0 auto; background: var(--paper); border-radius: 1.4em; padding: 2.4vmin; text-align: center; }
+.feedback-title { font-size: clamp(1.6rem, 5.5vmin, 3.4rem); font-weight: 900; line-height: 1.15; }
+.feedback-label { margin-top: .5em; }
+.hint { font-size: clamp(1.15rem, 3.9vmin, 2.4rem); font-weight: 700; margin: .1em 0 .6em; text-wrap: balance; }
+
+/* Dialog */
+.dialog { position: fixed; inset: 0; z-index: 10; background: rgb(31 42 68 / .6); display: grid; place-items: center; padding: 1rem; overflow: auto; }
+.dialog-box { background: var(--paper); border-radius: 1.6em; padding: 4vmin; width: min(100%, 34em); text-align: center; }
+.dialog-art svg { height: min(26vh, 15em); display: block; margin: 0 auto; }
+.dialog h2 { font-size: clamp(1.8rem, 6vmin, 3.6rem); font-weight: 900; line-height: 1.1; text-wrap: balance; }
+.dialog p { font-size: 1.2em; margin: .6em 0 1.1em; text-wrap: balance; }
+.dialog-buttons { display: flex; flex-direction: column; align-items: center; gap: 1em; }
+
+/* Short landscape screens (phones) */
+@media (max-height: 480px) {
+  .streak { font-size: 1em; }
+  .plate { padding: .15em .8em .25em; }
+  .menu-monsters { display: none; }
+}
+@media (max-width: 560px) {
+  .answer { gap: .25em; }
+  .cells i { width: 10px; }
+  .hearts svg { width: 1.2em; }
+}

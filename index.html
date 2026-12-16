@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Potworna tabliczka</title>
+  <meta name="description" content="Gra z potworami do nauki tabliczki mnożenia.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 28V15a12 12 0 0 1 24 0v13l-5-4-3 4-4-4-4 4-3-4z' fill='%23349b62'/%3E%3Ccircle cx='16' cy='14' r='6' fill='%23fff'/%3E%3Ccircle cx='17' cy='14' r='3' fill='%231f2a44'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="menu" class="menu">
+    <div id="menu-monsters" class="menu-monsters" aria-hidden="true"></div>
+    <h1>Potworna tabliczka</h1>
+    <p class="lead" id="tables-label">Które liczby ćwiczymy?</p>
+    <div id="tables" class="tables" role="group" aria-labelledby="tables-label"></div>
+    <button id="start" class="primary" type="button">Do walki!</button>
+    <div class="menu-tools">
+      <button id="menu-sound" type="button"></button>
+      <button id="fullscreen" type="button">Pełny ekran</button>
+    </div>
+    <p id="menu-status" class="status" role="status"></p>
+  </main>
+
+  <main id="battle" class="battle" hidden>
+    <section class="arena" aria-label="Walka">
+      <div class="fighter">
+        <div class="plate">
+          <strong>Ty</strong>
+          <div id="player-hp" class="hearts" role="img"></div>
+        </div>
+        <div id="hero" class="figure"></div>
+      </div>
+      <p id="streak" class="streak"></p>
+      <div class="fighter">
+        <div class="plate">
+          <strong id="monster-name"></strong>
+          <div id="monster-hp" class="cells" role="img"></div>
+        </div>
+        <div id="monster" class="figure"></div>
+      </div>
+    </section>
+
+    <section id="answers" class="answers" aria-label="Pytanie">
+      <p id="question" class="question" aria-live="polite"></p>
+      <button class="answer" data-slot="y" type="button"><i>Y</i><span></span></button>
+      <button class="answer" data-slot="x" type="button"><i>X</i><span></span></button>
+      <button class="answer" data-slot="b" type="button"><i>B</i><span></span></button>
+      <button class="answer" data-slot="a" type="button"><i>A</i><span></span></button>
+    </section>
+
+    <section id="feedback" class="feedback" hidden>
+      <p id="feedback-title" class="feedback-title"></p>
+      <p class="feedback-label">Można to policzyć tak:</p>
+      <p id="hint" class="hint"></p>
+      <button id="continue" class="primary" type="button">Dalej</button>
+    </section>
+  </main>
+
+  <div id="dialog" class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" hidden>
+    <div class="dialog-box">
+      <div id="dialog-art" class="dialog-art" aria-hidden="true"></div>
+      <h2 id="dialog-title"></h2>
+      <p id="dialog-text"></p>
+      <div id="dialog-buttons" class="dialog-buttons"></div>
+    </div>
+  </div>
+
+  <script src="logic.js"></script>
+  <script src="input.js"></script>
+  <script src="art.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

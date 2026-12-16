@@ -8,14 +8,15 @@
   const HIT_TIME = 1100;
   const QUESTION_GUARD = 250; // ignores a press left over from the previous answer
   const SCREEN_GUARD = 600; // gives time to notice a new panel before it can be dismissed
-  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const systemCalm = matchMedia('(prefers-reduced-motion: reduce)');
 
   // ---------- Saved progress ----------
-  const saved = { tables: [2, 3, 4, 5], weights: {}, sound: true };
+  const saved = { tables: [2, 3, 4, 5], weights: {}, sound: true, motion: null }; // motion null: follow the system setting
   try {
     const data = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
     if (Array.isArray(data.tables)) saved.tables = ALL_TABLES.filter((n) => data.tables.includes(n));
     if (typeof data.sound === 'boolean') saved.sound = data.sound;
+    if (typeof data.motion === 'boolean') saved.motion = data.motion;
     for (const [key, value] of Object.entries(data.weights || {})) {
       if (value >= 1 && value <= 10) saved.weights[key] = value;
     }
@@ -26,10 +27,14 @@
 
   // ---------- Sound ----------
   let audio = null;
-  function play(notes, type = 'triangle') {
-    if (!saved.sound || !window.AudioContext) return;
+  function audioReady() {
+    if (!saved.sound || !window.AudioContext) return false;
     audio = audio || new AudioContext();
     if (audio.state !== 'running') audio.resume().catch(() => {});
+    return true;
+  }
+  function play(notes, type = 'triangle') {
+    if (!audioReady()) return;
     notes.forEach(([frequency, at, length]) => {
       const t = audio.currentTime + at;
       const osc = audio.createOscillator();
@@ -43,6 +48,50 @@
       osc.stop(t + length);
     });
   }
+  // A cartoon voice: a buzzing tone shaped by two filters that glide like a mouth closing ("aaa-uuu").
+  function cry({ pitch, rise = 1.35, fall = 0.6, length, wobble = 0, volume = 0.5 }) {
+    if (!audioReady()) return;
+    const t = audio.currentTime;
+    const end = t + length;
+    const voice = audio.createOscillator();
+    voice.type = 'sawtooth';
+    voice.frequency.setValueAtTime(pitch, t);
+    voice.frequency.exponentialRampToValueAtTime(pitch * rise, t + length * 0.2);
+    voice.frequency.exponentialRampToValueAtTime(pitch * fall, end);
+    if (wobble) {
+      const lfo = audio.createOscillator();
+      const depth = audio.createGain();
+      lfo.frequency.value = 11;
+      depth.gain.value = pitch * wobble;
+      lfo.connect(depth).connect(voice.frequency);
+      lfo.start(t);
+      lfo.stop(end);
+    }
+    const out = audio.createGain();
+    out.gain.setValueAtTime(0.001, t);
+    out.gain.exponentialRampToValueAtTime(volume, t + 0.03);
+    out.gain.setValueAtTime(volume, t + length * 0.5);
+    out.gain.exponentialRampToValueAtTime(0.001, end);
+    for (const [open, closed] of [[850, 350], [1300, 750]]) {
+      const mouth = audio.createBiquadFilter();
+      mouth.type = 'bandpass';
+      mouth.Q.value = 4;
+      mouth.frequency.setValueAtTime(open, t);
+      mouth.frequency.exponentialRampToValueAtTime(closed, end);
+      voice.connect(mouth).connect(out);
+    }
+    out.connect(audio.destination);
+    voice.start(t);
+    voice.stop(end);
+  }
+  const monsterVoice = () => Art.monsters[battle.monster].voice;
+  const cries = {
+    monsterHurt: () => cry({ pitch: monsterVoice(), length: 0.45, wobble: 0.06 }),
+    monsterBeaten: () => cry({ pitch: monsterVoice() * 1.2, fall: 0.35, length: 1, wobble: 0.14 }),
+    playerHurt: () => cry({ pitch: 390, rise: 1.25, fall: 0.75, length: 0.32 }),
+    playerBeaten: () => cry({ pitch: 400, fall: 0.45, length: 0.9, wobble: 0.05 }),
+  };
+
   const sounds = {
     hit: () => play([[523, 0, 0.12], [784, 0.09, 0.2]]),
     double: () => play([[523, 0, 0.1], [659, 0.08, 0.1], [1047, 0.16, 0.3]]),
@@ -56,6 +105,15 @@
     save();
     $('menu-sound').textContent = soundLabel();
     if (saved.sound) sounds.hit();
+  }
+
+  // ---------- Motion ----------
+  const isCalm = () => (saved.motion === null ? systemCalm.matches : !saved.motion);
+  const motionLabel = () => (isCalm() ? 'Animacje: wyłączone' : 'Animacje: włączone');
+  function toggleMotion() {
+    saved.motion = isCalm();
+    save();
+    $('menu-motion').textContent = motionLabel();
   }
 
   // ---------- State ----------
@@ -158,16 +216,21 @@
     answerButton(slot).classList.add(correct ? 'good' : 'bad');
 
     if (correct) {
-      (battle.damage > 1 ? sounds.double : sounds.hit)();
-      attack($('hero'), $('monster'), 1);
-      setTimeout(battle.monsterHp === 0 ? monsterDefeated : askQuestion, HIT_TIME);
+      const length = swordAttack(battle.damage, () => {
+        (battle.damage > 1 ? sounds.double : sounds.hit)();
+        (battle.monsterHp === 0 ? cries.monsterBeaten : cries.monsterHurt)();
+        renderHealth();
+      });
+      setTimeout(battle.monsterHp === 0 ? monsterDefeated : askQuestion, length);
     } else {
-      sounds.hurt();
-      input.rumble();
-      attack($('monster'), $('hero'), -1);
+      monsterAttack(() => {
+        sounds.hurt();
+        (battle.playerHp === 0 ? cries.playerBeaten : cries.playerHurt)();
+        input.rumble();
+        renderHealth();
+      });
       setTimeout(showFeedback, HIT_TIME);
     }
-    renderHealth();
   }
 
   function showFeedback() {
@@ -218,39 +281,117 @@
   }
 
   // ---------- Animation ----------
-  function attack(from, to, direction) {
+  function showDamage(target) {
     const label = document.createElement('span');
     label.className = 'damage';
     label.textContent = `−${battle.damage}`;
-    if (calm.matches) {
-      to.append(label);
-      setTimeout(() => label.remove(), HIT_TIME - 100);
-      return;
-    }
-    from.animate([{ transform: 'none' }, { transform: `translateX(${direction * 14}%)` }, { transform: 'none' }], { duration: 380, easing: 'ease-out' });
+    target.append(label);
+    if (isCalm()) { setTimeout(() => label.remove(), HIT_TIME - 100); return; }
+    label.animate([{ transform: 'translate(-50%, 30%)', opacity: 1 }, { transform: 'translate(-50%, -60%)', opacity: 0 }], { duration: 750, easing: 'ease-out', fill: 'forwards' })
+      .finished.then(() => label.remove(), () => label.remove());
+  }
 
-    const a = from.getBoundingClientRect();
-    const b = to.getBoundingClientRect();
+  function flyStar(from, to, { duration, color, size = 7, fade = false }) {
     const star = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     star.setAttribute('viewBox', '0 0 24 24');
     star.setAttribute('class', 'star');
-    star.innerHTML = `<path d="M12 1l3 8 8 .5-6.500 5 2.500 8-7-4.500-7 4.500 2.500-8L1 9.500 9 9z" fill="${direction > 0 ? '#f5c242' : '#c93a3a'}" stroke="#1f2a44"/>`;
+    star.style.width = star.style.height = `${size}vmin`;
+    star.innerHTML = `<path d="M12 1l3 8 8 .5-6.500 5 2.500 8-7-4.500-7 4.500 2.500-8L1 9.500 9 9z" fill="${color}" stroke="#1f2a44"/>`;
     document.body.append(star);
-    const centre = (r) => `translate(${r.left + r.width / 2}px, ${r.top + r.height / 2}px) translate(-50%, -50%)`;
-    star.style.left = star.style.top = 0;
-    star.animate([{ transform: `${centre(a)} rotate(0)` }, { transform: `${centre(b)} rotate(${direction * 360}deg)` }], { duration: 330, easing: 'ease-in' })
-      .finished.then(() => {
-        star.remove();
-        to.append(label);
-        label.animate([{ transform: 'translate(-50%, 30%)', opacity: 1 }, { transform: 'translate(-50%, -60%)', opacity: 0 }], { duration: 750, easing: 'ease-out' })
-          .finished.then(() => label.remove(), () => label.remove());
-        const gone = battle.monsterHp === 0 && direction > 0;
-        to.animate(gone
-          ? [{ transform: 'none', opacity: 1 }, { transform: 'translateY(30%) scale(1.1, .3)', opacity: 0 }]
-          : [0, 5, -5, 3, 0].map((x) => ({ transform: `translateX(${x}%)` })),
-        { duration: gone ? 600 : 320, fill: gone ? 'forwards' : 'none' })
-          .finished.then((animation) => { if (gone) { to.innerHTML = ''; animation.cancel(); } }, () => {});
-      }, () => star.remove());
+    const at = ([x, y]) => `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+    return star.animate(
+      [{ transform: `${at(from)} rotate(0)`, opacity: 1 }, { transform: `${at(to)} rotate(360deg)`, opacity: fade ? 0 : 1 }],
+      { duration, easing: fade ? 'ease-out' : 'ease-in', fill: 'forwards' },
+    ).finished.then(() => star.remove(), () => star.remove());
+  }
+
+  // Position of a figure's drawing on screen; `unit` is one viewBox unit in pixels.
+  function drawing(figure) {
+    const r = figure.getBoundingClientRect();
+    const unit = Math.min(r.width, r.height) / 200;
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top + r.height / 2 - 100 * unit, unit };
+  }
+
+  // Keyframes given as [time in ms, style] pairs.
+  function animateAt(element, frames) {
+    const duration = frames[frames.length - 1][0];
+    return element.animate(frames.map(([time, style]) => ({ ...style, offset: time / duration })), duration);
+  }
+
+  // The knight leaps at the monster and hits its head, once per point of damage.
+  // Returns the length of the whole attack.
+  function swordAttack(blows, onImpact) {
+    const target = $('monster');
+    if (isCalm()) {
+      onImpact();
+      showDamage(target);
+      return HIT_TIME;
+    }
+    const FIRST_BLOW = 520;
+    const BETWEEN = 340;
+    const lastBlow = FIRST_BLOW + BETWEEN * (blows - 1);
+    const knight = drawing($('hero'));
+    const monster = drawing(target);
+    const headY = monster.top + Art.monsters[battle.monster].head * monster.unit;
+    // The knight shrinks a little around the shoulder (126, 114) to stay on screen while in the air.
+    // In the final pose the middle of the blade is then at about (189, 128), and it sinks slightly into the head.
+    const dx = monster.x - knight.x - 89 * knight.unit;
+    const dy = headY + 12 * monster.unit - (knight.top + 128 * knight.unit);
+    $('hero').style.transformOrigin = `calc(50% + ${26 * knight.unit}px) calc(50% + ${14 * knight.unit}px)`;
+    const spot = (x, y) => ({ transform: `translate(${dx * x}px, ${dy * y}px) scale(${x ? 0.88 : 1})` });
+    const turn = (degrees, easing = 'ease-out') => ({ transform: `rotate(${degrees}deg)`, easing });
+
+    const body = [[0, spot(0, 0)], [340, spot(0.95, 1.1)]];
+    const arm = [[0, turn(0)], [340, turn(-75, 'ease-in')]];
+    for (let blow = 0; blow < blows; blow++) {
+      const at = FIRST_BLOW + blow * BETWEEN;
+      body.push([at, spot(1, 1)]);
+      arm.push([at, turn(66)], [at + 90, turn(60)]);
+      if (blow < blows - 1) {
+        body.push([at + 190, spot(0.97, 1.1)]);
+        arm.push([at + 190, turn(-75, 'ease-in')]);
+      }
+      setTimeout(() => bonk(target, monster.x, headY, blow === blows - 1, onImpact), at);
+    }
+    body.push([lastBlow + 130, spot(1, 1)], [lastBlow + 480, spot(0, 0)]);
+    arm.push([lastBlow + 480, turn(0)]);
+    animateAt($('hero'), body);
+    animateAt($('hero').querySelector('.sword-arm'), arm);
+    animateAt($('hero').querySelector('.shadow'), [
+      [0, { opacity: 0.16 }], [120, { opacity: 0 }], [lastBlow + 380, { opacity: 0 }], [lastBlow + 480, { opacity: 0.16 }],
+    ]);
+    return lastBlow + 830;
+  }
+
+  function bonk(target, x, y, last, onImpact) {
+    const reach = innerHeight * 0.14;
+    for (const [sx, sy] of [[-1, -0.5], [-0.4, -1], [0.4, -1], [1, -0.5]]) {
+      flyStar([x, y], [x + sx * reach, y + sy * reach], { duration: 450, color: '#f5c242', size: 4, fade: true });
+    }
+    const figure = target.querySelector('svg');
+    if (!last) { sounds.hit(); cries.monsterHurt(); }
+    else {
+      onImpact();
+      showDamage(target);
+      if (battle.monsterHp === 0) {
+        figure.animate([{ transform: 'none', opacity: 1 }, { transform: 'scale(1.3, .25)', opacity: 1, offset: 0.35 }, { transform: 'scale(1.3, .1)', opacity: 0 }], { duration: 700, easing: 'ease-out', fill: 'forwards' });
+        return;
+      }
+    }
+    figure.animate(['none', 'scale(1.18, .68)', 'scale(.94, 1.08)', 'none'].map((transform) => ({ transform })), { duration: 320, easing: 'ease-out' });
+  }
+
+  function monsterAttack(onImpact) {
+    const hero = $('hero');
+    const hit = () => { onImpact(); showDamage(hero); };
+    if (isCalm()) { hit(); return; }
+    $('monster').animate([{ transform: 'none' }, { transform: 'translateX(-14%)' }, { transform: 'none' }], { duration: 380, easing: 'ease-out' });
+    const from = drawing($('monster'));
+    const to = drawing(hero);
+    flyStar([from.x, from.y], [to.x, to.y], { duration: 330, color: '#c93a3a' }).then(() => {
+      hit();
+      hero.animate([0, -5, 5, -3, 0].map((x) => ({ transform: `translateX(${x}%)` })), 320);
+    });
   }
 
   // ---------- Dialog ----------
@@ -376,6 +517,8 @@
   $('continue').addEventListener('click', () => { if (phase === 'feedback' && ready()) continueAfterFeedback(); });
   $('menu-sound').textContent = soundLabel();
   $('menu-sound').addEventListener('click', toggleSound);
+  $('menu-motion').textContent = motionLabel();
+  $('menu-motion').addEventListener('click', toggleMotion);
   $('fullscreen').hidden = !document.fullscreenEnabled;
   $('fullscreen').addEventListener('click', () => {
     if (document.fullscreenElement) document.exitFullscreen();

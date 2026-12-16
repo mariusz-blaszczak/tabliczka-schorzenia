@@ -46,6 +46,8 @@ h1 { font-size: clamp(2.2rem, 8.5vmin, 5.5rem); line-height: 1.05; font-weight: 
 .menu-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 1em; }
 .status { min-height: 1.4em; background: var(--paper); border-radius: 1em; padding: .25em 1em; }
 
+#start { margin: .25em 0; }
+
 /* Battle */
 .battle { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; padding: 2vmin; gap: 1.5vmin; }
 .arena { flex: 1; min-height: 0; display: flex; justify-content: space-between; align-items: stretch; width: min(100%, 1300px); margin: 0 auto; }
@@ -59,10 +61,13 @@ h1 { font-size: clamp(2.2rem, 8.5vmin, 5.5rem); line-height: 1.05; font-weight: 
 .cells i { width: clamp(12px, 2.6vmin, 30px); height: .9em; border-radius: 4px; background: var(--b); }
 .cells .lost { background: #d5d3cd; }
 .figure { flex: 1; min-height: 0; width: 100%; position: relative; }
-.figure svg { width: 100%; height: 100%; display: block; }
+.figure svg { width: 100%; height: 100%; display: block; overflow: visible; }
+#hero { z-index: 2; }
+.sword-arm { transform-origin: 126px 114px; }
+#monster svg { transform-origin: 50% 94%; }
 .streak { align-self: center; text-align: center; font-weight: 800; font-size: 1.15em; width: 20%; }
 .damage { position: absolute; left: 50%; top: 12%; font-size: 3.2em; font-weight: 900; color: var(--ink); -webkit-text-stroke: .22em var(--paper); paint-order: stroke fill; pointer-events: none; }
-.star { position: fixed; width: 7vmin; height: 7vmin; pointer-events: none; z-index: 5; }
+.star { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 5; }
 
 .answers {
   width: min(100%, 900px); margin: 0 auto; display: grid; gap: 1.2vmin;

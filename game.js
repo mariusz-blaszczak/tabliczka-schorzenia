@@ -27,14 +27,33 @@
 
   // ---------- Sound ----------
   let audio = null;
-  function audioReady() {
-    if (!saved.sound || !window.AudioContext) return false;
-    audio = audio || new AudioContext();
+  // Called on every input, so audio is already running when the first blow lands.
+  function wakeAudio() {
+    if (!saved.sound || !window.AudioContext) return;
+    if (!audio) {
+      audio = new AudioContext();
+      // An inaudible hum keeps speakers (HDMI, Bluetooth) from sleeping and swallowing short sounds.
+      const hum = audio.createOscillator();
+      const level = audio.createGain();
+      hum.frequency.value = 20;
+      level.gain.value = 0.0005;
+      hum.connect(level).connect(audio.destination);
+      hum.start();
+    }
     if (audio.state !== 'running') audio.resume().catch(() => {});
-    return true;
   }
-  function play(notes, type = 'triangle') {
-    if (!audioReady()) return;
+  function withAudio(makeSound) {
+    if (!saved.sound || !window.AudioContext) return;
+    wakeAudio();
+    if (audio.state === 'running') { makeSound(); return; }
+    // Still starting: play once ready, unless the moment has passed.
+    const asked = performance.now();
+    audio.resume().then(() => { if (performance.now() - asked < 400) makeSound(); }, () => {});
+  }
+  const play = (notes, type) => withAudio(() => playNotes(notes, type));
+  const cry = (voice) => withAudio(() => playCry(voice));
+
+  function playNotes(notes, type = 'triangle') {
     notes.forEach(([frequency, at, length]) => {
       const t = audio.currentTime + at;
       const osc = audio.createOscillator();
@@ -49,8 +68,7 @@
     });
   }
   // A cartoon voice: a buzzing tone shaped by two filters that glide like a mouth closing ("aaa-uuu").
-  function cry({ pitch, rise = 1.35, fall = 0.6, length, wobble = 0, volume = 0.5 }) {
-    if (!audioReady()) return;
+  function playCry({ pitch, rise = 1.35, fall = 0.6, length, wobble = 0, volume = 0.5 }) {
     const t = audio.currentTime;
     const end = t + length;
     const voice = audio.createOscillator();
@@ -105,6 +123,7 @@
     save();
     $('menu-sound').textContent = soundLabel();
     if (saved.sound) sounds.hit();
+    else if (audio) audio.suspend().catch(() => {});
   }
 
   // ---------- Motion ----------
@@ -465,6 +484,7 @@
 
   const KEY_SLOTS = { up: 'y', left: 'x', right: 'b', down: 'a' };
   function onAction(action, source) {
+    wakeAudio();
     if (action === 'start') {
       if (dialogOpen()) { if (paused && ready()) resume(); }
       else if (phase === 'question' || phase === 'feedback') pause();
@@ -488,6 +508,7 @@
   const input = startInput({
     onAction,
     onConnect() {
+      wakeAudio();
       padConnected = true;
       pauseWhenReady = false;
       if (phase === 'menu') $('menu-status').textContent = defaultStatus();
@@ -502,6 +523,7 @@
   });
 
   // ---------- Setup ----------
+  for (const type of ['pointerdown', 'pointerup', 'keydown']) document.addEventListener(type, wakeAudio, true);
   $('hero').innerHTML = Art.hero;
   $('menu-monsters').innerHTML = Art.monsters.map((m) => m.art).join('');
   for (const n of ALL_TABLES) {

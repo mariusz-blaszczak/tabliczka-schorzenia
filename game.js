@@ -14,8 +14,8 @@
   const systemCalm = matchMedia('(prefers-reduced-motion: reduce)');
 
   const TEAM = [
-    { id: 'blue', short: 'Niebieski', name: 'Niebieski rycerz', of: 'niebieskiego rycerza' },
-    { id: 'green', short: 'Zielony', name: 'Zielony rycerz', of: 'zielonego rycerza' },
+    { id: 'robert', name: 'Robert', of: 'Roberta' },
+    { id: 'edzio', name: 'Edzio', of: 'Edzia' },
   ];
 
   // ---------- Saved settings and progress ----------
@@ -95,7 +95,8 @@
   const dialogOpen = () => !$('dialog').hidden;
   const focus = (el) => el.focus({ preventScroll: true });
   const unfocus = () => { if (document.activeElement) document.activeElement.blur(); };
-  const knightArt = (i) => Art.knights[team === 1 ? 'solo' : TEAM[i].id];
+  const knightId = (i) => (team === 1 ? 'solo' : TEAM[i].id);
+  const knightArt = (i) => Art.knights[knightId(i)];
   const hero = (i) => $(`hero-${i}`);
   const modeOf = (i) => saved.players[i].mode;
 
@@ -254,7 +255,7 @@
     $('fighter-1').hidden = team === 1;
     for (let i = 0; i < team; i++) {
       hero(i).innerHTML = knightArt(i);
-      $(`name-${i}`).textContent = team === 1 ? 'Ty' : TEAM[i].short;
+      $(`name-${i}`).textContent = team === 1 ? 'Ty' : TEAM[i].name;
     }
     showScreen('battle');
     enterBattle(Logic.startBattle(0, Array(team).fill(Logic.PLAYER_HP)));
@@ -292,7 +293,7 @@
     $('battle').dataset.team = team === 2 ? TEAM[battle.turn].id : '';
     for (let i = 0; i < team; i++) $(`fighter-${i}`).classList.toggle('waiting', i !== battle.turn);
     const double = battle.players[battle.turn].streak % 3 === 2;
-    $('turn').textContent = team === 2 ? `Teraz ${TEAM[battle.turn].short.toLowerCase()}!` : '';
+    $('turn').textContent = team === 2 ? `Teraz ${TEAM[battle.turn].name}!` : '';
     $('turn').hidden = team === 1;
     $('double').textContent = double ? 'Podwójny cios!' : '';
   }
@@ -346,7 +347,7 @@
     answerButton(slot).classList.add(correct ? 'good' : 'bad');
 
     if (correct) {
-      const length = swordAttack(hero(active), battle.damage, () => {
+      const length = swordAttack(active, battle.damage, () => {
         audio.blow(Art.monsters[battle.monster].voice, battle.monsterHp === 0);
         if (battle.revived !== null) audio.chime();
         renderHealth();
@@ -523,7 +524,9 @@
 
   // The knight leaps at the monster and hits its head, once per point of damage.
   // Returns the length of the whole attack.
-  function swordAttack(hero, blows, onImpact) {
+  function swordAttack(player, blows, onImpact) {
+    const attacker = hero(player);
+    const size = Art.knightSizes[knightId(player)];
     const target = $('monster');
     if (isCalm()) {
       onImpact();
@@ -533,14 +536,16 @@
     const FIRST_BLOW = 520;
     const BETWEEN = 340;
     const lastBlow = FIRST_BLOW + BETWEEN * (blows - 1);
-    const knight = drawing(hero);
+    const knight = drawing(attacker);
     const monster = drawing(target);
     const headY = monster.top + Art.monsters[battle.monster].head * monster.unit;
-    // The knight shrinks a little around the shoulder (126, 114) to stay on screen while in the air.
-    // In the final pose the middle of the blade is then at about (189, 128), and it sinks slightly into the head.
-    const dx = monster.x - knight.x - 89 * knight.unit;
-    const dy = headY + 12 * monster.unit - (knight.top + 128 * knight.unit);
-    hero.style.transformOrigin = `calc(50% + ${26 * knight.unit}px) calc(50% + ${14 * knight.unit}px)`;
+    // The knight shrinks a little around the shoulder to stay on screen while in the air. In the final pose
+    // the middle of the blade is then 63 units right of the shoulder and 14 below; it sinks slightly into the head.
+    const shoulder = { x: 100 + 26 * size, y: 186 - 72 * size };
+    const blade = { x: shoulder.x + 63 * size, y: shoulder.y + 14 * size };
+    const dx = monster.x - knight.x - (blade.x - 100) * knight.unit;
+    const dy = headY + 12 * monster.unit - (knight.top + blade.y * knight.unit);
+    attacker.style.transformOrigin = `calc(50% + ${(shoulder.x - 100) * knight.unit}px) calc(50% + ${(shoulder.y - 100) * knight.unit}px)`;
     const spot = (x, y) => ({ transform: `translate(${dx * x}px, ${dy * y}px) scale(${x ? 0.88 : 1})` });
     const turn = (degrees, easing = 'ease-out') => ({ transform: `rotate(${degrees}deg)`, easing });
 
@@ -558,9 +563,9 @@
     }
     body.push([lastBlow + 130, spot(1, 1)], [lastBlow + 480, spot(0, 0)]);
     arm.push([lastBlow + 480, turn(0)]);
-    animateAt(hero, body);
-    animateAt(hero.querySelector('.sword-arm'), arm);
-    animateAt(hero.querySelector('.shadow'), [
+    animateAt(attacker, body);
+    animateAt(attacker.querySelector('.sword-arm'), arm);
+    animateAt(attacker.querySelector('.shadow'), [
       [0, { opacity: 0.16 }], [120, { opacity: 0 }], [lastBlow + 380, { opacity: 0 }], [lastBlow + 480, { opacity: 0.16 }],
     ]);
     return lastBlow + 830;

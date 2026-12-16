@@ -74,9 +74,13 @@
       <path d="M90 168l20 14M110 168l-20 14" stroke="#f5c242" stroke-width="6" stroke-linecap="round"/>`) },
   ];
 
+  const GLASSES = `
+    <circle cx="97" cy="77" r="10" fill="#fff" fill-opacity=".45"/><circle cx="121" cy="77" r="10" fill="#fff" fill-opacity=".45"/>
+    <path d="M87 77a10 10 0 1 0 20 0a10 10 0 1 0-20 0M111 77a10 10 0 1 0 20 0a10 10 0 1 0-20 0M107 76q2-3 4 0M87 75l-9-3M131 75l4-2" stroke="${INK}" stroke-width="3" stroke-linecap="round" fill="none"/>`;
   // The sword arm is a separate group so game.js can swing it around the shoulder.
   // The sword also turns on its own in the hand, so a flourish never competes with a swing.
-  const knight = ({ tabard, plume }) => svg(`
+  // `size` scales the whole figure around its feet, at (100, 186).
+  const knight = ({ tabard, plume, size = 1, glasses = false }) => svg(`<g transform="translate(100 186) scale(${size}) translate(-100 -186)">
     <path d="M66 108q-34 30-32 74h60z" fill="${plume}"/>
     <rect x="70" y="156" width="24" height="31" rx="8" fill="#76839a"/><rect x="104" y="156" width="24" height="31" rx="8" fill="#76839a"/>
     <rect x="62" y="102" width="74" height="66" rx="22" fill="#aab5c6"/>
@@ -87,8 +91,8 @@
     <path d="M66 46q8-12 22-15" stroke="#e6ebf2" stroke-width="7" stroke-linecap="round" fill="none"/>
     <rect x="76" y="58" width="60" height="42" rx="17" fill="#f2c39b"/>
     <path d="M72 62q32-18 68 0" stroke="#76839a" stroke-width="9" stroke-linecap="round" fill="none"/>
-    ${dotEye(97, 77)}${dotEye(121, 77)}
-    <path d="M100 88q9 7 18 0" stroke="${INK}" stroke-width="4" stroke-linecap="round" fill="none"/>
+    ${glasses ? GLASSES : ''}${dotEye(97, 77)}${dotEye(121, 77)}
+    <path d="M100 ${glasses ? 91.5 : 88}q9 ${glasses ? 5 : 7} 18 0" stroke="${INK}" stroke-width="4" stroke-linecap="round" fill="none"/>
     <path d="M36 118q18 0 26-8 8 8 26 8 0 38-26 50-26-12-26-50z" fill="#f5c242" stroke="${INK}" stroke-width="4"/>
     <path d="M62 120v38M46 132h32" stroke="#d9483b" stroke-width="7"/>
     <g class="sword-arm">
@@ -100,12 +104,13 @@
       </g>`)}
       <path d="M126 114l22-13" stroke="#8d99ae" stroke-width="17" stroke-linecap="round"/>
       <circle cx="150" cy="100" r="10" fill="#76839a"/>
-    </g>`, 'pose');
+    </g></g>`, 'pose');
 
+  const EDZIO_SIZE = 0.87;
   const knights = {
     solo: knight({ tabard: '#2f6fb5', plume: '#d9483b' }),
-    blue: knight({ tabard: '#2767b5', plume: '#3f8fe0' }),
-    green: knight({ tabard: '#2e8b57', plume: '#4cb87a' }),
+    robert: knight({ tabard: '#2767b5', plume: '#3f8fe0' }),
+    edzio: knight({ tabard: '#2e8b57', plume: '#4cb87a', size: EDZIO_SIZE, glasses: true }),
   };
 
   const flourish = {
@@ -120,5 +125,5 @@
     shadow: [[0, 'scale(1)'], [120, 'scale(1)'], [340, 'scale(.8)'], [560, 'scale(1)'], [780, 'scale(.8)'], [1000, 'scale(1)'], [1150, 'scale(1)']],
   };
 
-  window.Art = { monsters, knights, flourish, celebration };
+  window.Art = { monsters, knights, knightSizes: { solo: 1, robert: 1, edzio: EDZIO_SIZE }, flourish, celebration };
 })();

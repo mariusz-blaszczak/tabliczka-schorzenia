@@ -31,12 +31,13 @@
   function wakeAudio() {
     if (!saved.sound || !window.AudioContext) return;
     if (!audio) {
-      audio = new AudioContext();
-      // An inaudible hum keeps speakers (HDMI, Bluetooth) from sleeping and swallowing short sounds.
+      audio = new AudioContext({ latencyHint: 'balanced' }); // larger buffer, fewer Bluetooth dropouts
+      // A hum too low to hear keeps Bluetooth speakers from sleeping and swallowing short sounds.
+      // It must be strong enough to survive Bluetooth compression and the speaker's silence detection.
       const hum = audio.createOscillator();
       const level = audio.createGain();
-      hum.frequency.value = 20;
-      level.gain.value = 0.0005;
+      hum.frequency.value = 30;
+      level.gain.value = 0.01;
       hum.connect(level).connect(audio.destination);
       hum.start();
     }

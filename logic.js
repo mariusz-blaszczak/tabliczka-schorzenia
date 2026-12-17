@@ -10,18 +10,10 @@
   const STREAK_FOR_DOUBLE = 3;
   const MONSTER_HP = [5, 6, 7, 8, 10];
   const QUESTIONS_BEFORE_RETRY = 2;
-  const MAX_WEIGHT = 10;
   const TEAM_MONSTER_FACTOR = 1.5;
   const HITS_TO_REVIVE = 3;
   const REVIVED_HP = 2;
 
-  // Q, V and X are not part of the Polish alphabet.
-  const SYMBOL_GROUPS = {
-    letters: [...'ABCDEFGHIJKLMNOPRSTUWYZ'],
-    polish: [...'ĄĆĘŁŃÓŚŹŻ'],
-    numbers: ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'],
-  };
-  const MIN_SYMBOLS = 4;
   // Symbols that can sound the same when read aloud.
   const SOUND_ALIKE = { Ó: 'U', U: 'Ó' };
 
@@ -75,60 +67,59 @@
     return { key: fact.key, x, y, correct: x * y, answers: makeAnswers(x, y, rng), hint: makeHint(x, y) };
   }
 
-  function symbolQuestion(symbol, symbols, rng) {
-    const others = shuffle(symbols.filter((s) => s !== symbol && s !== SOUND_ALIKE[symbol]), rng);
+  const isNumber = (symbol) => /^\d+$/.test(symbol);
+
+  // Wrong answers are of the same kind: a letter among numbers would be given away, and O looks like 0.
+  function symbolQuestion(symbol, symbols, rng = Math.random) {
+    const usable = (s) => s !== symbol && s !== SOUND_ALIKE[symbol] && isNumber(s) === isNumber(symbol);
     // Among the wrong answers a sound-alike pair is harmless: neither is the symbol being read.
-    return { key: symbol, symbol, correct: symbol, answers: shuffle([symbol, ...others.slice(0, 3)], rng) };
+    return { key: symbol, symbol, correct: symbol, answers: shuffle([symbol, ...shuffle(symbols.filter(usable), rng).slice(0, 3)], rng) };
   }
 
-  // Chooses questions: missed ones return after two others and are drawn more often later.
-  function createPicker(items, makeQuestion, weights = {}, rng = Math.random) {
-    let lastKey = null;
+  // Chooses questions: none returns before two others, and missed ones return right after them.
+  // `preferred` items get `preferredShare` of the questions; within a group `weightOf` decides.
+  function createPicker({ items, preferred, preferredShare, weightOf, makeQuestion, onRecord }, rng = Math.random) {
+    let recent = [];
     let retries = [];
 
+    function draw(pool) {
+      let roll = rng() * pool.reduce((sum, item) => sum + weightOf(item), 0);
+      return pool.find((item) => (roll -= weightOf(item)) < 0) || pool[pool.length - 1];
+    }
+
     function choose() {
+      const all = items();
+      const rested = all.filter((item) => !recent.includes(item.key));
       retries.forEach((r) => r.wait--);
-      const due = retries.find((r) => r.wait < 0 && r.key !== lastKey);
+      const due = retries.find((r) => r.wait < 0 && rested.some((item) => item.key === r.key));
       if (due) {
         retries = retries.filter((r) => r !== due);
-        return items.find((f) => f.key === due.key);
+        return rested.find((item) => item.key === due.key);
       }
       const waiting = new Set(retries.map((r) => r.key));
-      let pool = items.filter((f) => f.key !== lastKey && !waiting.has(f.key));
-      if (!pool.length) pool = items.filter((f) => f.key !== lastKey);
-      const weightOf = (f) => weights[f.key] || 1;
-      let roll = rng() * pool.reduce((sum, f) => sum + weightOf(f), 0);
-      return pool.find((f) => (roll -= weightOf(f)) < 0) || pool[pool.length - 1];
+      const free = rested.filter((item) => !waiting.has(item.key));
+      const pool = free.length ? free : rested;
+      const favourites = preferred();
+      const groups = [pool.filter((item) => favourites.includes(item)), pool.filter((item) => !favourites.includes(item))];
+      if (!groups[0].length || !groups[1].length) return draw(pool);
+      return draw(groups[rng() < preferredShare ? 0 : 1]);
     }
 
     return {
-      weights,
       next() {
         const item = choose();
-        lastKey = item.key;
-        return makeQuestion(item, rng);
+        recent = [item.key, ...recent].slice(0, QUESTIONS_BEFORE_RETRY);
+        return makeQuestion(item);
       },
       record(key, correct) {
-        const weight = weights[key] || 1;
-        if (correct) {
-          weights[key] = Math.max(1, weight - 1);
-        } else {
-          weights[key] = Math.min(MAX_WEIGHT, weight + 3);
+        if (!correct) {
           retries = retries.filter((r) => r.key !== key);
           retries.push({ key, wait: QUESTIONS_BEFORE_RETRY });
         }
+        return onRecord(key, correct);
       },
     };
   }
-
-  const createTablePicker = (tables, weights, rng) =>
-    createPicker(buildFacts(tables), tableQuestion, weights, rng);
-
-  const canPlaySymbols = (symbols) =>
-    symbols.length >= MIN_SYMBOLS && symbols.every((s) => symbols.filter((o) => o !== s && o !== SOUND_ALIKE[s]).length >= 3);
-
-  const createSymbolPicker = (symbols, weights, rng) =>
-    createPicker(symbols.map((key) => ({ key })), (item, random) => symbolQuestion(item.key, symbols, random), weights, rng);
 
   // ---------- Battle ----------
   const monsterMaxHp = (monster, players) =>
@@ -182,9 +173,8 @@
     startBattle(battle.monster + 1, battle.players.map((p) => Math.min(PLAYER_HP, p.hp + HEAL_AFTER_WIN)));
 
   return {
-    PLAYER_HP, MONSTER_HP, HITS_TO_REVIVE, SYMBOL_GROUPS, MIN_SYMBOLS, SOUND_ALIKE,
-    factKey, buildFacts, makeAnswers, makeHint, symbolQuestion, canPlaySymbols,
-    createTablePicker, createSymbolPicker,
+    PLAYER_HP, MONSTER_HP, HITS_TO_REVIVE, SOUND_ALIKE,
+    factKey, buildFacts, makeAnswers, makeHint, tableQuestion, symbolQuestion, createPicker,
     startBattle, applyAnswer, isLost, passTurn, restartBattle, nextBattle,
   };
 });

@@ -56,6 +56,7 @@
     };
     document.addEventListener('keydown', (event) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.target.closest('input, select')) return; // typing in the parent panel
       const action = KEYS[event.key] || KEYS[event.key.toLowerCase()];
       if (!action) return;
       event.preventDefault();

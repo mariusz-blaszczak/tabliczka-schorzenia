@@ -80,7 +80,11 @@
   // The sword arm is a separate group so game.js can swing it around the shoulder.
   // The sword also turns on its own in the hand, so a flourish never competes with a swing.
   // `size` scales the whole figure around its feet, at (100, 186).
-  const knight = ({ tabard, plume, size = 1, glasses = false }) => svg(`<g transform="translate(100 186) scale(${size}) translate(-100 -186)">
+  // Crowns won at the ends of the paths: one crown, with a jewel for each finished path.
+  const crownOn = (count) => (count ? `<g stroke="${INK}" stroke-width="3" stroke-linejoin="round">
+    <path d="M60 44l-7-36 23 15 22-23 22 23 23-15-7 36q-38-13-76 0z" fill="#f5c242"/>
+    ${(count > 1 ? [84, 112] : [98]).map((x, i) => `<circle cx="${x}" cy="29" r="6" fill="${i ? '#3d9fd1' : '#e8668a'}"/>`).join('')}</g>` : '');
+  const drawKnight = ({ tabard, plume, size = 1, glasses = false }, crowns = 0) => svg(`<g transform="translate(100 186) scale(${size}) translate(-100 -186)">
     <path d="M66 108q-34 30-32 74h60z" fill="${plume}"/>
     <rect x="70" y="156" width="24" height="31" rx="8" fill="#76839a"/><rect x="104" y="156" width="24" height="31" rx="8" fill="#76839a"/>
     <rect x="62" y="102" width="74" height="66" rx="22" fill="#aab5c6"/>
@@ -93,6 +97,7 @@
     <path d="M72 62q32-18 68 0" stroke="#76839a" stroke-width="9" stroke-linecap="round" fill="none"/>
     ${glasses ? GLASSES : ''}${dotEye(97, 77)}${dotEye(121, 77)}
     <path d="M100 ${glasses ? 91.5 : 88}q9 ${glasses ? 5 : 7} 18 0" stroke="${INK}" stroke-width="4" stroke-linecap="round" fill="none"/>
+    ${crownOn(crowns)}
     <path d="M36 118q18 0 26-8 8 8 26 8 0 38-26 50-26-12-26-50z" fill="#f5c242" stroke="${INK}" stroke-width="4"/>
     <path d="M62 120v38M46 132h32" stroke="#d9483b" stroke-width="7"/>
     <g class="sword-arm">
@@ -108,9 +113,9 @@
 
   const EDZIO_SIZE = 0.87;
   const knights = {
-    solo: knight({ tabard: '#2f6fb5', plume: '#d9483b' }),
-    robert: knight({ tabard: '#2767b5', plume: '#3f8fe0' }),
-    edzio: knight({ tabard: '#2e8b57', plume: '#4cb87a', size: EDZIO_SIZE, glasses: true }),
+    solo: { tabard: '#2f6fb5', plume: '#d9483b' },
+    robert: { tabard: '#2767b5', plume: '#3f8fe0' },
+    edzio: { tabard: '#2e8b57', plume: '#4cb87a', size: EDZIO_SIZE, glasses: true },
   };
 
   const flourish = {
@@ -125,5 +130,39 @@
     shadow: [[0, 'scale(1)'], [120, 'scale(1)'], [340, 'scale(.8)'], [560, 'scale(1)'], [780, 'scale(.8)'], [1000, 'scale(1)'], [1150, 'scale(1)']],
   };
 
-  window.Art = { monsters, knights, knightSizes: { solo: 1, robert: 1, edzio: EDZIO_SIZE }, flourish, celebration };
+  // ---------- Treasure maps ----------
+  const MAP = { width: 600, height: 200 };
+  // The trail winds from the start (0) to the last treasure (1).
+  const trail = (t) => ({ x: 40 + 520 * t, y: 108 + 46 * Math.sin(t * 12) });
+  const chest = (open) => `<g stroke="${INK}" stroke-width="2.5" stroke-linejoin="round">
+    ${open ? '<path d="M-15-5l3-15h24l3 15z" fill="#80522c"/><path d="M-13-5q4-9 8-4 5-8 9 0 5-5 9 4z" fill="#f5c242"/>' : '<path d="M-15-4q0-13 15-13t15 13z" fill="#a66b3a"/>'}
+    <rect x="-15" y="-5" width="30" height="17" rx="2" fill="#a66b3a"/><rect x="-4" y="-7" width="8" height="9" rx="2" fill="#f5c242"/></g>`;
+  const smallCrown = (won) => `<path d="M-17 12l-4-28 12 9 9-14 9 14 12-9-4 28z" fill="${won ? '#f5c242' : '#cdbd92'}" stroke="${INK}" stroke-width="2.5" stroke-linejoin="round"/>`;
+  const cross = '<path d="M-11-11l22 22M11-11l-22 22" stroke="#c93a3a" stroke-width="8" stroke-linecap="round"/>';
+
+  // `count` treasures, of which the first `found` are open. `target` marks one with an X.
+  // `walker` is the art of a knight standing at the previous treasure.
+  function map({ count, found, target = null, walker = '' }) {
+    const line = Array.from({ length: 121 }, (_, i) => { const p = trail(i / 120); return `${p.x.toFixed(1)} ${p.y.toFixed(1)}`; }).join('L');
+    const spots = Array.from({ length: count }, (_, i) => {
+      const { x, y } = trail((i + 1) / count);
+      const drawing = i === target ? cross : i === count - 1 ? smallCrown(i < found) : chest(i < found);
+      return `<g transform="translate(${x} ${y})"><g class="spot" data-spot="${i}" ${i < found || i === target ? '' : 'opacity=".5"'}>${drawing}</g></g>`;
+    }).join('');
+    const start = trail(target === null ? 0 : target / count);
+    return `<svg class="map" viewBox="0 0 ${MAP.width} ${MAP.height}" aria-hidden="true">
+      <rect x="3" y="3" width="594" height="194" rx="18" fill="#f6e6b8" stroke="#a66b3a" stroke-width="5"/>
+      <path d="M470 168l16-26 16 26zM496 170l13-21 13 21zM120 40l14-22 14 22z" fill="#a9c98a"/><path d="M300 176q9-9 18 0t18 0M62 176q9-9 18 0t18 0" stroke="#7fb6c9" stroke-width="4" fill="none"/>
+      <path d="M${line}" stroke="#a66b3a" stroke-width="5" stroke-dasharray="3 12" stroke-linecap="round" fill="none"/>
+      <path d="M40 108v-34l20 8-20 8" fill="#c93a3a" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/>
+      ${spots}${walker ? `<g class="walker" style="transform: translate(${start.x}px, ${start.y}px)">${walker.replace('<svg ', '<svg x="-44" y="-82" width="88" height="88" ')}</g>` : ''}
+    </svg>`;
+  }
+  const foundSpot = (last) => (last ? smallCrown(true) : chest(true));
+
+  window.Art = {
+    monsters, flourish, celebration, map, trail, foundSpot,
+    knight: (id, crowns) => drawKnight(knights[id], crowns),
+    knightSize: (id) => knights[id].size || 1,
+  };
 })();

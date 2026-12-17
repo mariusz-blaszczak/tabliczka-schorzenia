@@ -3,48 +3,37 @@
 
   const $ = (id) => document.getElementById(id);
   const SLOTS = ['y', 'x', 'b', 'a'];
-  const ALL_TABLES = [2, 3, 4, 5, 6, 7, 8, 9, 10];
-  const ALL_SYMBOLS = Object.values(Logic.SYMBOL_GROUPS).flat();
-  const STORAGE_KEY = 'potworna-tabliczka';
+  const STORAGE_KEY = 'potworna-tabliczka-2';
+  const OLD_STORAGE_KEY = 'potworna-tabliczka'; // from before profiles; only read
   const HIT_TIME = 1100;
   const QUESTION_GUARD = 250; // ignores a press left over from the previous answer
   const SCREEN_GUARD = 600; // gives time to notice a new panel before it can be dismissed
   const REPEAT_SPEECH = 6000;
   const CELEBRATION_TIME = 1400;
+  const LEARNED_TIME = 1900; // how long the message about a newly learned item stays
+  const WALK_TIME = 3000;
   const systemCalm = matchMedia('(prefers-reduced-motion: reduce)');
 
-  const TEAM = [
-    { id: 'robert', name: 'Robert', of: 'Roberta' },
-    { id: 'edzio', name: 'Edzio', of: 'Edzia' },
-  ];
-
   // ---------- Saved settings and progress ----------
-  const saved = {
+  let saved = {
     sound: true,
     motion: null, // null: follow the system setting
-    players: [
-      { mode: 'table', tables: [2, 3, 4, 5], symbols: [...'AEIOUY'], weights: {} },
-      { mode: 'symbols', tables: [2, 3, 4, 5], symbols: [...'AEIOUY'], weights: {} },
-    ],
+    last: ['robert', 'edzio'], // profiles used most recently by player 1 and 2
+    profiles: Progress.defaultProfiles(),
   };
   let canSave = true;
-  // Updates `saved` in place: a running battle holds on to the weights objects.
   function load() {
     try {
-      const data = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
-      if (typeof data.sound === 'boolean') saved.sound = data.sound;
-      if (typeof data.motion === 'boolean') saved.motion = data.motion;
-      // Before two-player mode the tables and weights were stored at the top level.
-      const stored = Array.isArray(data.players) ? data.players : [data];
-      saved.players.forEach((player, i) => {
-        const from = stored[i] || {};
-        if (from.mode === 'table' || from.mode === 'symbols') player.mode = from.mode;
-        if (Array.isArray(from.tables)) player.tables = ALL_TABLES.filter((n) => from.tables.includes(n));
-        if (Array.isArray(from.symbols)) player.symbols = ALL_SYMBOLS.filter((s) => from.symbols.includes(s));
-        for (const [key, value] of Object.entries(from.weights || {})) {
-          if (value >= 1 && value <= 10) player.weights[key] = value;
-        }
-      });
+      const stored = localStorage.getItem(STORAGE_KEY);
+      const data = JSON.parse(stored || localStorage.getItem(OLD_STORAGE_KEY));
+      if (!data) return;
+      const profiles = stored ? Progress.readProfiles(data.profiles) : Progress.profilesFromOldSave(data);
+      saved = {
+        sound: typeof data.sound === 'boolean' ? data.sound : saved.sound,
+        motion: typeof data.motion === 'boolean' ? data.motion : saved.motion,
+        last: Array.isArray(data.last) ? data.last : saved.last,
+        profiles: profiles.length ? profiles : saved.profiles,
+      };
     } catch { /* storage unavailable or damaged: keep the current values */ }
   }
   function save() {
@@ -52,6 +41,7 @@
     $('menu-storage').hidden = canSave;
   }
   // Another tab may have saved something since the last read, so every change starts from the stored values.
+  // This replaces `saved`, so nothing may hold on to a profile between changes: use profileOf() and progressOf().
   function update(change) {
     if (canSave) load();
     change();
@@ -76,12 +66,13 @@
   }
 
   // ---------- State ----------
-  // phase: menu | join | setup | question | hit | feedback
+  // phase: menu | join | who | path | treasure | gate | parent | question | hit | feedback
   let phase = 'menu';
   let team = 1; // number of players
   let pads = [null, null]; // gamepad index of each player in a two-player game
   let missing = null; // player whose gamepad was disconnected
-  let setupPlayer = 0;
+  let chosen = []; // profile of each player; a copy, kept in case another tab deletes the profile
+  let choosing = 0; // player who is choosing a profile or a path
   let pickers = [];
   let battle = null;
   let question = null;
@@ -95,13 +86,23 @@
   const dialogOpen = () => !$('dialog').hidden;
   const focus = (el) => el.focus({ preventScroll: true });
   const unfocus = () => { if (document.activeElement) document.activeElement.blur(); };
-  const knightId = (i) => (team === 1 ? 'solo' : TEAM[i].id);
-  const knightArt = (i) => Art.knights[knightId(i)];
+  const profileOf = (i) => {
+    const current = saved.profiles.find((p) => p.id === chosen[i].id);
+    if (current) chosen[i] = current;
+    return chosen[i];
+  };
+  const nameOf = (i) => profileOf(i).name;
+  const progressOf = (i) => profileOf(i).paths[profileOf(i).path];
+  const portrait = (profile) => Art.knight(profile.knight, Progress.crowns(profile));
   const hero = (i) => $(`hero-${i}`);
-  const modeOf = (i) => saved.players[i].mode;
+  // Each player has the colour of their knight; with two identical knights the second one gets another colour.
+  const colourOf = (i) => {
+    const { knight } = profileOf(i);
+    return i === 1 && knight === profileOf(0).knight ? Progress.KNIGHTS.find((k) => k !== knight) : knight;
+  };
 
   function showScreen(name) {
-    for (const id of ['menu', 'join', 'setup', 'battle']) $(id).hidden = id !== name;
+    for (const id of ['menu', 'join', 'who', 'path', 'treasure', 'gate', 'parent', 'battle']) $(id).hidden = id !== name;
   }
 
   // ---------- Menu ----------
@@ -121,17 +122,21 @@
   }
 
   function choosePlayers(count) {
+    if (count > saved.profiles.length) {
+      $('menu-status').textContent = 'Do gry we dwóch potrzebne są dwa profile. Dodasz je w panelu rodzica.';
+      return;
+    }
     team = count;
     pads = [null, null];
     if (count === 2) showJoin();
-    else showSetup(0);
+    else showWho(0);
   }
 
   // ---------- Joining: each player presses A on their own gamepad ----------
   function showJoin() {
     phase = 'join';
     showScreen('join');
-    TEAM.forEach((_, i) => { $(`join-art-${i}`).innerHTML = knightArt(i); });
+    ['robert', 'edzio'].forEach((knight, i) => { $(`join-art-${i}`).innerHTML = Art.knight(knight); });
     renderJoin();
     unfocus();
     guard(QUESTION_GUARD);
@@ -139,7 +144,7 @@
 
   function renderJoin() {
     const next = pads.indexOf(null);
-    TEAM.forEach((_, i) => {
+    pads.forEach((_, i) => {
       $(`join-${i}`).classList.toggle('joined', pads[i] !== null);
       $(`join-text-${i}`).textContent = pads[i] !== null ? 'Gotowy!' : i === next ? 'Naciśnij A na swoim padzie' : 'Poczekaj chwilę';
     });
@@ -152,110 +157,209 @@
     renderJoin();
     if (pads.includes(null)) return;
     guard(1000);
-    setTimeout(() => { if (phase === 'join') showSetup(0); }, 700);
+    setTimeout(() => { if (phase === 'join') showWho(0); }, 700);
   }
 
-  // ---------- Setup: what each player practises ----------
-  function showSetup(player) {
-    phase = 'setup';
-    setupPlayer = player;
-    showScreen('setup');
-    $('setup').dataset.team = team === 2 ? TEAM[player].id : '';
-    $('setup-art').innerHTML = knightArt(player);
-    $('setup-title').textContent = team === 2 ? TEAM[player].name : 'Co ćwiczymy?';
-    $('setup-next').textContent = team === 2 && player === 0 ? 'Dalej' : 'Do walki!';
-    renderSetup();
-    focus($('setup-next'));
+  // ---------- Who plays, and which path they take ----------
+  function showWho(player) {
+    phase = 'who';
+    choosing = player;
+    chosen = chosen.slice(0, player);
+    showScreen('who');
+    $('who-title').textContent = team === 2 ? `Gracz ${player + 1}: kim jesteś?` : 'Kto gra?';
+    const free = saved.profiles.filter((p) => !chosen.some((c) => c.id === p.id));
+    const cards = free.map((profile) => {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'who-card';
+      card.dataset.team = profile.knight;
+      card.innerHTML = portrait(profile);
+      const name = document.createElement('strong');
+      name.textContent = profile.name;
+      card.append(name);
+      card.addEventListener('click', () => {
+        if (!ready()) return;
+        chosen[player] = profile;
+        showPath(player);
+      });
+      return card;
+    });
+    $('who-cards').replaceChildren(...cards);
+    focus(cards[Math.max(0, free.findIndex((p) => p.id === saved.last[player]))]);
     guard(QUESTION_GUARD);
   }
 
-  function tile(label, pressed, onClick) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = label;
-    button.setAttribute('aria-pressed', pressed);
-    button.addEventListener('click', () => onClick(button));
-    return button;
+  // Treasures found so far: each one opened the next level, and the last one is the crown.
+  const treasureMap = (path, progress, extra = {}) =>
+    Art.map({ count: Progress.PATHS[path].levels.length, found: progress.level - 1 + (Progress.isLastLevel(path, progress) && progress.crown ? 1 : 0), ...extra });
+
+  function showPath(player) {
+    phase = 'path';
+    choosing = player;
+    showScreen('path');
+    const profile = profileOf(player);
+    $('path').dataset.team = colourOf(player);
+    $('path-art').innerHTML = portrait(profile);
+    $('path-title').textContent = `${profile.name}, dokąd idziemy?`;
+    const cards = Progress.PATH_IDS.map((path) => {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'path-card';
+      const title = document.createElement('strong');
+      title.textContent = Progress.PATHS[path].name;
+      const note = document.createElement('span');
+      note.textContent = profile.paths[path].map ? 'Czeka na ciebie skarb!' : '';
+      card.innerHTML = treasureMap(path, profile.paths[path]);
+      card.prepend(title);
+      card.append(note);
+      card.addEventListener('click', () => { if (ready()) choosePath(path); });
+      return card;
+    });
+    $('path-cards').replaceChildren(...cards);
+    focus(cards[Progress.PATH_IDS.indexOf(profile.path)]);
+    guard(QUESTION_GUARD);
   }
 
-  // Keeps the list in its original order when an item is switched on or off.
-  const toggled = (all, chosen, items, on) =>
-    all.filter((x) => (items.includes(x) ? on : chosen.includes(x)));
-
-  function renderSetup() {
-    const player = saved.players[setupPlayer];
-    $('setup-status').textContent = '';
-    for (const mode of ['table', 'symbols']) {
-      $(`mode-${mode}`).setAttribute('aria-pressed', player.mode === mode);
-      $(`range-${mode}`).hidden = player.mode !== mode;
-    }
-    $('tables').replaceChildren(...ALL_TABLES.map((n) => tile(n, player.tables.includes(n), (button) => {
-      update(() => { player.tables = toggled(ALL_TABLES, player.tables, [n], !player.tables.includes(n)); });
-      button.setAttribute('aria-pressed', player.tables.includes(n));
-    })));
-
-    const labels = { letters: 'Litery', polish: 'Polskie litery', numbers: 'Liczby' };
-    $('range-symbols').replaceChildren(...Object.entries(Logic.SYMBOL_GROUPS).map(([group, symbols]) => {
-      const row = document.createElement('div');
-      row.className = 'symbol-group';
-      const tiles = document.createElement('div');
-      tiles.className = 'tiles';
-      const allOn = () => symbols.every((s) => player.symbols.includes(s));
-      const toggle = (items) => {
-        update(() => {
-          const on = !items.every((s) => player.symbols.includes(s));
-          player.symbols = toggled(ALL_SYMBOLS, player.symbols, items, on);
-        });
-        symbols.forEach((s, i) => tiles.children[i].setAttribute('aria-pressed', player.symbols.includes(s)));
-        whole.setAttribute('aria-pressed', allOn());
-      };
-      const whole = tile(labels[group], allOn(), () => toggle(symbols));
-      whole.className = 'whole';
-      tiles.append(...symbols.map((s) => tile(s, player.symbols.includes(s), () => {
-        toggle([s]);
-        if (player.symbols.includes(s)) audio.speak(s);
-      })));
-      row.append(whole, tiles);
-      return row;
-    }));
+  function choosePath(path) {
+    update(() => {
+      profileOf(choosing).path = path;
+      saved.last[choosing] = chosen[choosing].id;
+    });
+    if (choosing + 1 < team) showWho(choosing + 1);
+    else startExpedition();
   }
 
-  function setMode(mode) {
-    update(() => { saved.players[setupPlayer].mode = mode; });
-    renderSetup();
-  }
-
-  function finishSetup() {
-    const player = saved.players[setupPlayer];
-    if (player.mode === 'table' && !player.tables.length) {
-      $('setup-status').textContent = 'Wybierz przynajmniej jedną liczbę.';
-      return;
-    }
-    if (player.mode === 'symbols' && !Logic.canPlaySymbols(player.symbols)) {
-      $('setup-status').textContent = player.symbols.length < Logic.MIN_SYMBOLS
-        ? `Wybierz przynajmniej ${Logic.MIN_SYMBOLS} znaki.`
-        : 'Dodaj jeszcze jeden znak: Ó i U brzmią tak samo.';
-      return;
-    }
-    if (team === 2 && setupPlayer === 0) showSetup(1);
-    else startGame();
-  }
-
-  function leaveSetup() {
-    if (setupPlayer === 1) showSetup(0);
+  function leaveChoice() {
+    if (phase === 'path') showWho(choosing);
+    else if (choosing > 0) showPath(choosing - 1);
     else showMenu();
+  }
+
+  // ---------- Treasures and new material ----------
+  const players = () => Array.from({ length: team }, (_, i) => i);
+  const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+  // Treasures left from an interrupted game come first, then material nobody has shown to the player yet.
+  async function startExpedition() {
+    await findTreasures();
+    for (const i of players()) {
+      if (progressOf(i).introduced < progressOf(i).level) await presentLevel(i);
+    }
+    startGame();
+  }
+
+  async function findTreasures() {
+    for (const i of players()) if (progressOf(i).map) await findTreasure(i);
+  }
+
+  function showTreasure(player, title) {
+    phase = 'treasure';
+    quiet();
+    stopIdle();
+    closeDialog();
+    showScreen('treasure');
+    $('treasure').dataset.team = colourOf(player);
+    $('treasure-title').textContent = title;
+    $('treasure-map').replaceChildren();
+    $('treasure-items').replaceChildren();
+    $('treasure-next').style.visibility = 'hidden';
+    $('treasure-friend').innerHTML = team === 2 ? portrait(profileOf(1 - player)) : '';
+    unfocus();
+  }
+
+  async function findTreasure(player) {
+    const { path } = profileOf(player);
+    const count = Progress.PATHS[path].levels.length;
+    const target = progressOf(player).level - 1;
+    showTreasure(player, `${nameOf(player)} idzie po skarb!`);
+    $('treasure-map').innerHTML = treasureMap(path, progressOf(player), { target, walker: portrait(profileOf(player)) });
+    await walk($('treasure-map').querySelector('.walker'), target / count, (target + 1) / count);
+
+    let crown = false;
+    update(() => {
+      crown = Progress.isLastLevel(path, progressOf(player));
+      Progress.openTreasure(path, progressOf(player));
+    });
+    const spot = $('treasure-map').querySelector(`[data-spot="${target}"]`);
+    spot.innerHTML = Art.foundSpot(crown);
+    if (!isCalm()) spot.animate(['scale(1)', 'scale(1.9)', 'scale(1)'].map((transform) => ({ transform })), { duration: 600, easing: 'ease-out' });
+    audio.win();
+    if (team === 2 && !isCalm()) gesture($('treasure-friend'), Art.celebration);
+    if (!crown) { await wait(900); await presentItems(player, 'Skarb! W skrzyni czekało coś nowego:'); return; }
+
+    $('treasure-title').textContent = `${nameOf(player)} zdobywa koronę!`;
+    const prize = document.createElement('div');
+    prize.className = 'prize';
+    prize.innerHTML = portrait(profileOf(player));
+    $('treasure-items').append(prize);
+    if (!isCalm()) gesture(prize, Art.celebration);
+    await wait(CELEBRATION_TIME);
+    await nextPressed();
+  }
+
+  // The knight hops along the trail and stops just before the X.
+  async function walk(walker, from, to) {
+    const place = (t, lift = 0) => { const { x, y } = Art.trail(t); return `translate(${x}px, ${y - lift}px)`; };
+    if (!isCalm()) {
+      const STEPS = 48;
+      const frames = Array.from({ length: STEPS + 1 }, (_, i) =>
+        ({ transform: place(from + (to - from) * (i / STEPS), 7 * Math.abs(Math.sin((i / STEPS) * Math.PI * 6))) }));
+      await wait(500);
+      await walker.animate(frames, WALK_TIME).finished;
+    } else await wait(800);
+    walker.style.transform = `${place(to)} translateX(-34px)`;
+  }
+
+  async function presentLevel(player) {
+    showTreasure(player, '');
+    await presentItems(player, `${nameOf(player)}, zobacz, co cię czeka:`);
+  }
+
+  // Shows the newest items one by one; symbols are also read aloud and can be listened to again.
+  async function presentItems(player, title) {
+    const { path } = profileOf(player);
+    const { level } = progressOf(player);
+    $('treasure-title').textContent = title;
+    for (const item of Progress.newestItems(path, progressOf(player))) {
+      const spoken = path === 'symbols';
+      const tile = document.createElement(spoken ? 'button' : 'div');
+      if (spoken) {
+        tile.type = 'button';
+        tile.className = 'symbol';
+        tile.addEventListener('click', () => audio.speak(item.key));
+      }
+      tile.textContent = spoken ? item.key : `${item.a} × ${item.b} = ${item.a * item.b}`;
+      $('treasure-items').append(tile);
+      if (!isCalm()) tile.animate([{ transform: 'scale(.2)', opacity: 0 }, { transform: 'scale(1.15)', opacity: 1, offset: 0.7 }, { transform: 'none' }], 350);
+      if (spoken) audio.speak(item.key);
+      await wait(spoken ? 1500 : 350);
+    }
+    update(() => { progressOf(player).introduced = Math.max(progressOf(player).introduced, level); });
+    await nextPressed();
+  }
+
+  function nextPressed() {
+    $('treasure-next').style.visibility = '';
+    focus($('treasure-next'));
+    guard(QUESTION_GUARD);
+    return new Promise((resolve) => {
+      $('treasure-next').onclick = () => {
+        if (!ready()) return;
+        $('treasure-next').onclick = null;
+        quiet();
+        resolve();
+      };
+    });
   }
 
   // ---------- Battle ----------
   function startGame() {
-    pickers = saved.players.slice(0, team).map((player) => (player.mode === 'table'
-      ? Logic.createTablePicker(player.tables, player.weights)
-      : Logic.createSymbolPicker(player.symbols, player.weights)));
+    pickers = players().map((i) => Progress.createPathPicker(profileOf(i).path, () => progressOf(i)));
     $('battle').classList.toggle('duo', team === 2);
     $('fighter-1').hidden = team === 1;
     for (let i = 0; i < team; i++) {
-      hero(i).innerHTML = knightArt(i);
-      $(`name-${i}`).textContent = team === 1 ? 'Ty' : TEAM[i].name;
+      hero(i).innerHTML = portrait(profileOf(i));
+      $(`name-${i}`).textContent = nameOf(i);
     }
     showScreen('battle');
     enterBattle(Logic.startBattle(0, Array(team).fill(Logic.PLAYER_HP)));
@@ -290,10 +394,10 @@
   }
 
   function renderTurn() {
-    $('battle').dataset.team = team === 2 ? TEAM[battle.turn].id : '';
+    $('battle').dataset.team = team === 2 ? colourOf(battle.turn) : '';
     for (let i = 0; i < team; i++) $(`fighter-${i}`).classList.toggle('waiting', i !== battle.turn);
     const double = battle.players[battle.turn].streak % 3 === 2;
-    $('turn').textContent = team === 2 ? `Teraz ${TEAM[battle.turn].name}!` : '';
+    $('turn').textContent = team === 2 ? `Teraz ${nameOf(battle.turn)}!` : '';
     $('turn').hidden = team === 1;
     $('double').textContent = double ? 'Podwójny cios!' : '';
   }
@@ -342,7 +446,8 @@
     settleGestures();
     const active = battle.turn;
     const correct = question.answers[SLOTS.indexOf(slot)] === question.correct;
-    update(() => pickers[active].record(question.key, correct));
+    let learned = false;
+    update(() => { learned = pickers[active].record(question.key, correct); });
     battle = Logic.applyAnswer(battle, correct);
     answerButton(slot).classList.add(correct ? 'good' : 'bad');
 
@@ -351,8 +456,9 @@
         audio.blow(Art.monsters[battle.monster].voice, battle.monsterHp === 0);
         if (battle.revived !== null) audio.chime();
         renderHealth();
+        if (learned) showLearned(active);
       });
-      setTimeout(battle.monsterHp === 0 ? celebrate : nextTurn, length);
+      setTimeout(battle.monsterHp === 0 ? celebrate : nextTurn, learned ? length + LEARNED_TIME : length);
     } else {
       const beaten = battle.players[active].hp === 0;
       monsterAttack(hero(active), () => {
@@ -362,6 +468,18 @@
       });
       setTimeout(showFeedback, HIT_TIME);
     }
+  }
+
+  function showLearned(player) {
+    const { symbol } = question;
+    const what = symbol === undefined ? `${question.x} × ${question.y}` : /\d/.test(symbol) ? `liczbę ${symbol}` : `literkę ${symbol}`;
+    const toast = $('toast');
+    toast.textContent = team === 2 ? `${nameOf(player)} umie już ${what}!` : `Umiesz już ${what}!`;
+    toast.hidden = false;
+    if (!isCalm()) toast.animate([{ scale: 0.3, opacity: 0 }, { scale: 1.1, opacity: 1, offset: 0.7 }, { scale: 1 }], 350);
+    audio.chime();
+    if (symbol !== undefined) audio.speak(symbol);
+    setTimeout(() => { toast.hidden = true; }, LEARNED_TIME);
   }
 
   function nextTurn() {
@@ -407,21 +525,35 @@
 
   function monsterDefeated() {
     const name = Art.monsters[battle.monster].name;
-    if (battle.monster === Logic.MONSTER_HP.length - 1) {
-      openDialog({
-        art: battle.players.map((_, i) => knightArt(i)).join(''),
-        title: 'Wszystkie potwory pokonane!',
-        text: `${name} oddaje koronę. Brawo!`,
-        buttons: [['Zagraj od nowa', startGame], ['Wróć do menu', showMenu]],
-      });
-      return;
-    }
+    if (battle.monster === Logic.MONSTER_HP.length - 1) { finishExpedition(); return; }
     const next = Logic.nextBattle(battle);
     openDialog({
       art: Art.monsters[next.monster].art,
       title: `${name} pokonany!`,
       text: `Teraz czeka na ${team === 2 ? 'was' : 'ciebie'} ${Art.monsters[next.monster].name}.`,
       buttons: [['Walcz dalej', () => enterBattle(next)], ['Wróć do menu', showMenu]],
+    });
+  }
+
+  function finishExpedition() {
+    const { name } = Art.monsters[battle.monster];
+    const finders = players().filter((i) => Progress.earnsMap(profileOf(i).path, progressOf(i)));
+    const knights = players().map((i) => portrait(profileOf(i))).join('');
+    const again = [['Zagraj od nowa', startExpedition], ['Wróć do menu', showMenu]];
+    if (!finders.length) {
+      openDialog({ art: knights, title: 'Wszystkie potwory pokonane!', text: `${name} oddaje koronę. Brawo!`, buttons: again });
+      return;
+    }
+    update(() => finders.forEach((i) => { progressOf(i).map = true; }));
+    const found = finders.map((i) => profileOf(i));
+    openDialog({
+      art: found.map((profile) => treasureMap(profile.path, profile.paths[profile.path], { target: profile.paths[profile.path].level - 1 })).join(''),
+      title: 'Wszystkie potwory pokonane!',
+      text: found.length > 1 ? `${name} upuścił dwie mapy skarbów!` : team === 2 ? `${name} upuścił mapę skarbu. Znajduje ją ${found[0].name}!` : `${name} upuścił mapę skarbu!`,
+      buttons: [['Idziemy po skarb!', async () => {
+        await findTreasures();
+        openDialog({ art: players().map((i) => portrait(profileOf(i))).join(''), title: 'Wyprawa zakończona!', text: 'Wracamy do potworów?', buttons: again });
+      }], ['Wróć do menu', showMenu]],
     });
   }
 
@@ -526,7 +658,7 @@
   // Returns the length of the whole attack.
   function swordAttack(player, blows, onImpact) {
     const attacker = hero(player);
-    const size = Art.knightSizes[knightId(player)];
+    const size = Art.knightSize(profileOf(player).knight);
     const target = $('monster');
     if (isCalm()) {
       onImpact();
@@ -616,7 +748,7 @@
       button.addEventListener('click', () => { if (ready()) run(button); });
       return button;
     }));
-    $('battle').inert = true;
+    for (const id of ['battle', 'treasure', 'parent']) $(id).inert = true;
     $('dialog').hidden = false;
     focus($('dialog-buttons').firstElementChild);
     guard(SCREEN_GUARD);
@@ -624,12 +756,12 @@
   function closeDialog() {
     paused = false;
     $('dialog').hidden = true;
-    $('battle').inert = false;
+    for (const id of ['battle', 'treasure', 'parent']) $(id).inert = false;
   }
 
   let paused = false;
   function pauseText() {
-    if (missing !== null) return `Pad ${TEAM[missing].of} jest odłączony. Podłącz go i naciśnij na nim dowolny przycisk.`;
+    if (missing !== null) return `Odłączony pad, gracz: ${nameOf(missing)}. Podłącz go i naciśnij na nim dowolny przycisk.`;
     return padConnected ? 'Potwór grzecznie czeka.' : 'Potwór grzecznie czeka. Kontroler nie jest podłączony.';
   }
   function pause() {
@@ -724,8 +856,8 @@
         return;
       }
       if (action === 'b' && ready()) {
-        if (phase === 'setup') leaveSetup();
-        else if (phase === 'join') showMenu();
+        if (phase === 'who' || phase === 'path') leaveChoice();
+        else if (['join', 'gate', 'parent'].includes(phase)) showMenu();
         return;
       }
     }
@@ -762,7 +894,9 @@
         if (!padConnected) $('menu-status').textContent = 'Kontroler został odłączony.';
       } else if (phase === 'join') {
         renderJoin();
-      } else if (phase !== 'setup' && (player >= 0 || !padConnected)) {
+      } else if (phase === 'treasure') {
+        if (player >= 0) missing = player; // nothing to pause; the gamepad can come back at any time
+      } else if (['question', 'hit', 'feedback'].includes(phase) && (player >= 0 || !padConnected)) {
         if (player >= 0) missing = player;
         if (phase === 'hit' && !dialogOpen()) pauseWhenReady = true;
         else pause();
@@ -770,17 +904,25 @@
     },
   });
 
+  // ---------- Parent panel ----------
+  const parent = createParentPanel({
+    profiles: () => saved.profiles,
+    update,
+    replaceProfiles(profiles) { update(() => { saved.profiles = profiles; }); },
+    portrait, openDialog, closeDialog, showMenu,
+    show(name) { phase = name; showScreen(name); scrollTo(0, 0); },
+  });
+  $('parent-open').addEventListener('click', parent.open);
+
   // ---------- Setup of the page ----------
   for (const type of ['pointerdown', 'pointerup', 'keydown']) document.addEventListener(type, audio.wake, true);
   $('menu-monsters').innerHTML = Art.monsters.map((m) => m.art).join('');
   $('one-player').addEventListener('click', () => choosePlayers(1));
   $('two-players').addEventListener('click', () => choosePlayers(2));
-  $('join-shared').addEventListener('click', () => showSetup(0));
+  $('join-shared').addEventListener('click', () => showWho(0));
   $('join-back').addEventListener('click', showMenu);
-  $('mode-table').addEventListener('click', () => setMode('table'));
-  $('mode-symbols').addEventListener('click', () => setMode('symbols'));
-  $('setup-next').addEventListener('click', () => { if (ready()) finishSetup(); });
-  $('setup-back').addEventListener('click', leaveSetup);
+  $('who-back').addEventListener('click', leaveChoice);
+  $('path-back').addEventListener('click', leaveChoice);
   for (const slot of SLOTS) answerButton(slot).addEventListener('click', () => answer(slot));
   $('listen').addEventListener('click', sayQuestion);
   $('continue').addEventListener('click', () => { if (phase === 'feedback' && ready()) continueAfterFeedback(); });
@@ -794,7 +936,9 @@
     load();
     $('menu-sound').textContent = soundLabel();
     $('menu-motion').textContent = motionLabel();
-    if (phase === 'setup') renderSetup();
+    if (phase === 'who') showWho(choosing);
+    else if (phase === 'path') showPath(choosing);
+    else if (phase === 'parent' && !dialogOpen()) parent.render();
   });
   $('credits').addEventListener('click', showCredits);
   $('fullscreen').hidden = !document.fullscreenEnabled;

@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Generates speech.js: own recordings where there are any (see record.py), otherwise the Polish system voice of macOS.
+Needs a Mac with the voice Zosia, and ffmpeg."""
+import array, base64, hashlib, math, pathlib, re, subprocess, tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SPEECH = ROOT / 'speech.js'
+RECORDINGS = ROOT / 'recordings'
+
+VOICE, WORDS_PER_MINUTE, PAUSE_MS = 'Zosia', 140, 250
+RATE = 22050
+LOUDNESS = 0.19  # RMS of the loud parts
+PEAK = 0.9
+SILENCE = 0.0004  # a microphone that is really on is louder than this when somebody speaks
+
+# Written the way the voice has to read them; a capital letter would be read as "duże A".
+NAMES = {
+    'A': 'a', 'Ą': '[[rate 90]] ąsa', 'B': 'be', 'C': 'ce', 'Ć': 'cie', 'D': 'de', 'E': 'e', 'Ę': '[[rate 90]] ęsa', 'F': 'ef', 'G': 'gie',
+    'H': 'ha', 'I': 'i', 'J': 'jot', 'K': 'ka', 'L': 'el', 'Ł': 'eł', 'M': 'em', 'N': 'en', 'Ń': 'eń', 'O': 'o',
+    'Ó': 'u kreskowane', 'P': 'pe', 'R': 'er', 'S': 'es', 'Ś': 'eś', 'T': 'te', 'U': 'u', 'W': 'wu', 'Y': 'igrek',
+    'Z': 'zet', 'Ź': 'ziet', 'Ż': 'żet', '0': 'zero', '1': 'jeden', '2': 'dwa', '3': 'trzy', '4': 'cztery', '5': 'pięć',
+    '6': 'sześć', '7': 'siedem', '8': 'osiem', '9': 'dziewięć', '10': 'dziesięć',
+}
+# At the end of a word the voice reads "ę" as "e". Before "s" it stays nasal, so "sa" is added and cut off.
+CUT_AT_S = {'Ą', 'Ę'}
+
+
+def run(*command, **options):
+    return subprocess.run(command, check=True, capture_output=True, **options).stdout
+
+
+def rms(samples):
+    return math.sqrt(sum(s * s for s in samples) / max(1, len(samples)))
+
+
+def cut_at_s(samples):
+    """Drops everything from the longest hiss on, recognised by how often the signal crosses zero."""
+    step = RATE // 100
+    start = longest = length = 0
+    for i in range(0, len(samples) - step, step):
+        frame = samples[i:i + step]
+        hiss = sum((a < 0) != (b < 0) for a, b in zip(frame, frame[1:])) / step > 0.25 and rms(frame) > 0.005
+        length = length + 1 if hiss else 0
+        if length > longest:
+            start, longest = i - (length - 1) * step, length
+    samples = samples[:start - step]
+    fade = RATE * 60 // 1000
+    for i in range(fade):
+        samples[-1 - i] *= i / fade
+    return samples
+
+
+def decode(file, *filters):
+    return array.array('f', run('ffmpeg', '-v', 'error', '-i', str(file), *filters, '-ac', '1', '-ar', str(RATE), '-f', 'f32le', '-'))
+
+
+def encode(samples, *format):
+    return run('ffmpeg', '-v', 'error', '-f', 'f32le', '-ar', str(RATE), '-ac', '1', '-i', '-', *format, '-', input=samples.tobytes())
+
+
+def prompt(symbol):
+    kind = 'Literka' if symbol.isalpha() else 'Liczba' if len(symbol) > 1 else 'Cyferka'
+    return kind, NAMES[symbol]
+
+
+def synthesize(symbol):
+    kind, name = prompt(symbol)
+    with tempfile.TemporaryDirectory() as folder:
+        aiff = pathlib.Path(folder) / 'clip.aiff'
+        run('say', '-v', VOICE, '-r', str(WORDS_PER_MINUTE), '-o', str(aiff), f'{kind} [[slnc {PAUSE_MS}]] {name}.')
+        samples = decode(aiff)
+    return cut_at_s(samples) if symbol in CUT_AT_S else samples
+
+
+def recording_path(symbol):
+    # Numbered, because file names with Polish letters differ between systems.
+    return RECORDINGS / f'{list(NAMES).index(symbol) + 1:02}.wav'
+
+
+def trim(samples):
+    """Cuts the silence around the speech. Short clicks, such as a key press, do not count as speech."""
+    step = RATE // 100
+    levels = [rms(samples[i:i + step]) for i in range(0, len(samples) - step, step)]
+    ranked = sorted(levels)
+    if len(ranked) < 25:
+        return samples[:0]
+    background, voice = ranked[len(ranked) // 10], ranked[-10]  # the few loudest frames may be clicks
+    if voice < SILENCE:
+        return samples[:0]
+    # A quiet microphone is fine: the limit depends on this recording, not on a fixed level.
+    limit = max(0.05 * voice, min(2.5 * background, 0.3 * voice))
+    loud = [level > limit for level in levels]
+    speech = [i for i, on in enumerate(loud) if on and sum(loud[max(0, i - 5):i + 6]) >= 6]
+    if not speech:
+        return samples[:0]
+    return samples[max(0, speech[0] - 5) * step:(speech[-1] + 10) * step]
+
+
+def finish(samples):
+    """Trims, levels the volume and converts to MP3."""
+    samples = trim(samples)
+    loudest = max(map(abs, samples))
+    gain = min(LOUDNESS / rms([s for s in samples if abs(s) > 0.03 * loudest]), PEAK / loudest)
+    return encode(array.array('f', (s * gain for s in samples)), '-b:a', '48k', '-f', 'mp3')
+
+
+def clip(symbol):
+    recording = recording_path(symbol)
+    return finish(decode(recording) if recording.exists() else synthesize(symbol))
+
+
+def read():
+    return {s: base64.b64decode(data) for s, data in re.findall(r"^  '(.+)': '(.+)',$", SPEECH.read_text(), re.M)}
+
+
+def write(clips):
+    lines = [f"  '{s}': '{base64.b64encode(clips[s]).decode()}',\n" for s in NAMES]
+    text = ('// Polish letters and numbers read aloud, as base64 MP3. Generated by tools/make_speech.py; see CREDITS.md.\n'
+            'window.Speech = {\n' + ''.join(lines) + '};\n')
+    SPEECH.write_text(text)
+    # A new address makes browsers fetch the new sounds.
+    index = ROOT / 'index.html'
+    version = hashlib.sha256(text.encode()).hexdigest()[:8]
+    index.write_text(re.sub(r'speech\.js\?v=\w+', f'speech.js?v={version}', index.read_text()))
+
+
+if __name__ == '__main__':
+    write({symbol: clip(symbol) for symbol in NAMES})

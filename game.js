@@ -10,7 +10,7 @@
   const SCREEN_GUARD = 600; // gives time to notice a new panel before it can be dismissed
   const REPEAT_SPEECH = 6000;
   const CELEBRATION_TIME = 1400;
-  const LEARNED_TIME = 1900; // how long the message about a newly learned item stays
+  const LEARNED_TIME = 2800; // how long the message about a newly learned item stays
   const WALK_TIME = 3000;
   const systemCalm = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -332,7 +332,7 @@
       $('treasure-items').append(tile);
       if (!isCalm()) tile.animate([{ transform: 'scale(.2)', opacity: 0 }, { transform: 'scale(1.15)', opacity: 1, offset: 0.7 }, { transform: 'none' }], 350);
       if (spoken) audio.speak(item.key);
-      await wait(spoken ? 1500 : 350);
+      await wait(spoken ? 2400 : 350); // time to hear "Literka A"
     }
     update(() => { progressOf(player).introduced = Math.max(progressOf(player).introduced, level); });
     await nextPressed();
@@ -472,7 +472,7 @@
 
   function showLearned(player) {
     const { symbol } = question;
-    const what = symbol === undefined ? `${question.x} × ${question.y}` : /\d/.test(symbol) ? `liczbę ${symbol}` : `literkę ${symbol}`;
+    const what = symbol === undefined ? `${question.x} × ${question.y}` : symbol === '10' ? 'liczbę 10' : /\d/.test(symbol) ? `cyferkę ${symbol}` : `literkę ${symbol}`;
     const toast = $('toast');
     toast.textContent = team === 2 ? `${nameOf(player)} umie już ${what}!` : `Umiesz już ${what}!`;
     toast.hidden = false;
@@ -795,7 +795,7 @@
   function showCredits() {
     openDialog({
       title: 'Autorzy nagrań',
-      html: '<p>Litery: <a href="https://commons.wikimedia.org/wiki/File:Polish_Alphabet.oga">Polish Alphabet</a>, Wyksztalcioch, domena publiczna.</p><p>Liczby (nagrania przycięte i wyrównane, Wikimedia Commons):</p><ul><li><a href="https://commons.wikimedia.org/wiki/File:Pl-zero.ogg">0</a>: Halibutt (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>)</li><li><a href="https://commons.wikimedia.org/wiki/File:Pl-jeden.ogg">1</a>, <a href="https://commons.wikimedia.org/wiki/File:Pl-dwa.ogg">2</a>, <a href="https://commons.wikimedia.org/wiki/File:Pl-cztery.ogg">4</a>, <a href="https://commons.wikimedia.org/wiki/File:Pl-sze%C5%9B%C4%87.ogg">6</a>: Derbeth (<a href="https://creativecommons.org/licenses/by/2.5/">CC BY 2.5</a>)</li><li><a href="https://commons.wikimedia.org/wiki/File:Pl-trzy.ogg">3</a>: Marcowy zając (<a href="https://creativecommons.org/licenses/by/2.5/">CC BY 2.5</a>)</li><li><a href="https://commons.wikimedia.org/wiki/File:Pl-pi%C4%99%C4%87.ogg">5</a>, <a href="https://commons.wikimedia.org/wiki/File:Pl-siedem.ogg">7</a>, <a href="https://commons.wikimedia.org/wiki/File:Pl-osiem.ogg">8</a>, <a href="https://commons.wikimedia.org/wiki/File:Pl-dziewi%C4%99%C4%87.ogg">9</a>, <a href="https://commons.wikimedia.org/wiki/File:Pl-dziesi%C4%99%C4%87.ogg">10</a>: Equadus (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>)</li></ul><p>Odgłosy walki: OpenGameArt, CC0.</p>',
+      html: '<p>Literki i cyferki: Zosia, polski głos systemu macOS.</p><p>Odgłosy walki: OpenGameArt, CC0.</p>',
       buttons: [['Wróć', () => { closeDialog(); focus($('credits')); }]],
     });
   }

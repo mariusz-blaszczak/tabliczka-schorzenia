@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nagrywanie literek</title>
+<style>
+  :root { --ink: #1f2a44; --paper: #fffaf0; --red: #c93a3a; --green: #2e8b57; --yellow: #f5c242; }
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 600 1.05rem/1.4 ui-rounded, system-ui, sans-serif; color: var(--ink); background: #c4e6ee; padding: 1.5rem; display: grid; gap: 1.2rem; justify-items: center; }
+  h1 { font-size: 1.6rem; }
+  .card { background: var(--paper); border-radius: 1.5rem; padding: 1.5rem; width: min(100%, 44rem); text-align: center; display: grid; gap: .8rem; justify-items: center; }
+  #symbol { font-size: 8rem; font-weight: 900; line-height: 1.1; }
+  #say { font-size: 1.8rem; font-weight: 800; }
+  #status { min-height: 1.5em; }
+  #status.error { color: var(--red); }
+  .row { display: flex; flex-wrap: wrap; gap: .8rem; justify-content: center; }
+  button { font: inherit; color: inherit; cursor: pointer; background: #fff; border: 3px solid var(--ink); border-radius: .9rem; padding: .5rem 1.1rem; min-height: 46px; }
+  button:disabled { opacity: .4; cursor: default; }
+  button:focus-visible { outline: 4px solid var(--yellow); outline-offset: 2px; }
+  #record { background: var(--red); color: #fff; font-size: 1.5rem; font-weight: 800; padding: .7rem 2rem; }
+  .recording #record { background: var(--ink); }
+  .recording .card { box-shadow: 0 0 0 8px var(--red); }
+  #meter { width: min(100%, 22rem); height: 14px; border-radius: 7px; background: #e3ddcf; overflow: hidden; }
+  #level { height: 100%; width: 0; background: var(--green); }
+  #level.loud { background: var(--red); }
+  #list { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; width: min(100%, 60rem); }
+  #list button { width: 3.2rem; padding: 0; font-weight: 800; }
+  #list .weak { border-color: var(--red); }
+  #list .recorded { background: var(--green); border-color: var(--green); color: #fff; }
+  #list [aria-current="true"] { outline: 5px solid var(--yellow); outline-offset: 2px; }
+  select { font: inherit; padding: .3rem; max-width: 100%; }
+  kbd { font: inherit; background: #e3ddcf; border-radius: .4rem; padding: 0 .4rem; }
+</style>
+</head>
+<body>
+  <h1>Nagrywanie literek i cyferek</h1>
+  <main class="card">
+    <div id="symbol"></div>
+    <p id="say"></p>
+    <label id="microphone-label" hidden>Mikrofon: <select id="microphone"></select></label>
+    <div id="meter" aria-hidden="true"><div id="level"></div></div>
+    <button id="record" type="button">Nagraj</button>
+    <p id="status" role="status"></p>
+    <div class="row">
+      <button id="previous" type="button">← Poprzednia</button>
+      <button id="play" type="button">Posłuchaj</button>
+      <button id="remove" type="button">Usuń nagranie</button>
+      <button id="next" type="button">Następna →</button>
+    </div>
+    <p><kbd>spacja</kbd> nagraj / zakończ, <kbd>P</kbd> posłuchaj, <kbd>←</kbd> <kbd>→</kbd> zmień znak</p>
+  </main>
+  <p>Zielone: nagrane Twoim głosem. Czerwona ramka: warto nagrać. Pozostałe czyta Zosia.</p>
+  <div id="list"></div>
+<script>
+(async () => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const LONGEST = 8000;
+  const symbols = await (await fetch('symbols')).json();
+  let current = Math.max(0, symbols.findIndex((s) => s.weak && !s.recorded));
+  let state = 'idle'; // idle | starting | recording | saving
+  let recorder = null;
+  let stream = null;
+  let limit = 0;
+  const player = new Audio();
+
+  const url = () => `clip?symbol=${encodeURIComponent(symbols[current].symbol)}`;
+  const say = (text, error = false) => { $('status').textContent = text; $('status').classList.toggle('error', error); };
+
+  const tiles = symbols.map((s, i) => {
+    const tile = document.createElement('button');
+    tile.type = 'button';
+    tile.textContent = s.symbol;
+    tile.addEventListener('click', () => go(i));
+    return tile;
+  });
+  $('list').append(...tiles);
+
+  function render() {
+    const s = symbols[current];
+    $('symbol').textContent = s.symbol;
+    $('say').textContent = `Powiedz: „${s.kind} ${s.symbol.toLowerCase()}”${s.hint ? ` (${s.hint})` : ''}`;
+    $('record').textContent = { idle: s.recorded ? 'Nagraj jeszcze raz' : 'Nagraj', starting: 'Chwileczkę…', recording: 'Mów! Kliknij, gdy skończysz', saving: 'Zapisuję…' }[state];
+    document.body.classList.toggle('recording', state === 'recording');
+    $('record').disabled = state === 'starting' || state === 'saving';
+    for (const id of ['previous', 'next', 'play', 'microphone']) $(id).disabled = state !== 'idle';
+    $('remove').disabled = state !== 'idle' || !s.recorded;
+    tiles.forEach((tile, i) => {
+      tile.className = symbols[i].recorded ? 'recorded' : symbols[i].weak ? 'weak' : '';
+      tile.setAttribute('aria-current', i === current);
+      tile.disabled = state !== 'idle';
+    });
+  }
+  function set(next) { state = next; render(); }
+
+  function go(index) {
+    if (state !== 'idle') return;
+    player.pause();
+    current = (index + symbols.length) % symbols.length;
+    say('');
+    render();
+  }
+
+  function play() {
+    if (state !== 'idle') return;
+    player.src = `${url()}&t=${Date.now()}`;
+    player.play().catch(() => say('Nie udało się odtworzyć dźwięku.', true));
+  }
+
+  async function openMicrophone() {
+    if (stream && stream.getAudioTracks()[0].readyState === 'live') return;
+    stream = await navigator.mediaDevices.getUserMedia({ audio: {
+      echoCancellation: false, noiseSuppression: true, autoGainControl: false,
+      ...($('microphone').value ? { deviceId: { exact: $('microphone').value } } : {}),
+    } });
+    await listMicrophones();
+    const context = new AudioContext();
+    const analyser = context.createAnalyser();
+    context.createMediaStreamSource(stream).connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    const live = stream.getAudioTracks()[0];
+    (function draw() {
+      analyser.getFloatTimeDomainData(samples);
+      const peak = Math.max(...samples.map(Math.abs));
+      $('level').style.width = `${Math.min(100, Math.sqrt(peak) * 100)}%`;
+      $('level').classList.toggle('loud', peak > 0.95);
+      if (live.readyState === 'live') requestAnimationFrame(draw);
+      else context.close();
+    })();
+  }
+
+  // The names are known only after the browser has been allowed to use a microphone.
+  async function listMicrophones() {
+    const inputs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId);
+    const used = stream.getAudioTracks()[0].getSettings().deviceId;
+    $('microphone').replaceChildren(...inputs.map((d) => new Option(d.label || 'Mikrofon', d.deviceId, false, d.deviceId === used)));
+    $('microphone-label').hidden = !inputs.length;
+  }
+  async function changeMicrophone() {
+    if (stream) stream.getTracks().forEach((track) => track.stop());
+    $('microphone').blur(); // so that space records again
+    try { await openMicrophone(); say('Powiedz coś: pasek powinien się poruszać.'); } catch { say('Nie udało się włączyć tego mikrofonu.', true); }
+  }
+
+  async function start() {
+    player.pause();
+    say('');
+    set('starting');
+    try { await openMicrophone(); } catch {
+      say('Przeglądarka nie ma dostępu do mikrofonu. Zezwól na niego i spróbuj jeszcze raz.', true);
+      set('idle');
+      return;
+    }
+    const chunks = [];
+    recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = (event) => chunks.push(event.data);
+    recorder.onstop = () => upload(new Blob(chunks, { type: recorder.mimeType }));
+    recorder.onstart = () => setTimeout(() => {
+      set('recording');
+      limit = setTimeout(stop, LONGEST);
+    }, 200);
+    recorder.start();
+  }
+
+  function stop() {
+    if (state !== 'recording') return;
+    clearTimeout(limit);
+    set('saving');
+    setTimeout(() => recorder.stop(), 150); // keeps the very end of the word
+  }
+
+  async function send(options, done) {
+    try {
+      const response = await fetch(url(), options);
+      const answer = await response.json();
+      if (!response.ok) throw new Error(answer.error);
+      symbols[current].recorded = answer.recorded;
+      say(done);
+      set('idle');
+      play();
+    } catch (error) {
+      say(error instanceof TypeError ? 'Program do nagrywania nie odpowiada. Uruchom go ponownie.' : error.message || 'Coś poszło nie tak.', true);
+      set('idle');
+    }
+  }
+  const upload = (blob) => send({ method: 'POST', body: blob }, 'Zapisane i wstawione do gry. Tak to brzmi:');
+  function remove() {
+    if (state !== 'idle' || !symbols[current].recorded) return;
+    set('saving');
+    send({ method: 'DELETE' }, 'Nagranie usunięte. Znowu czyta Zosia:');
+  }
+  function toggle() {
+    if (state === 'idle') start();
+    else stop();
+  }
+
+  $('record').addEventListener('click', toggle);
+  $('microphone').addEventListener('change', changeMicrophone);
+  $('play').addEventListener('click', play);
+  $('remove').addEventListener('click', remove);
+  $('previous').addEventListener('click', () => go(current - 1));
+  $('next').addEventListener('click', () => go(current + 1));
+  document.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const action = { ' ': toggle, p: play, ArrowLeft: () => go(current - 1), ArrowRight: () => go(current + 1) }[event.key.length === 1 ? event.key.toLowerCase() : event.key];
+    if (!action) return;
+    event.preventDefault(); // space would also press the focused button
+    if (!event.repeat) action();
+  });
+  // Firefox presses a focused button when the space key is released.
+  document.addEventListener('keyup', (event) => { if (event.key === ' ') event.preventDefault(); });
+  render();
+})();
+</script>
+</body>
+</html>
